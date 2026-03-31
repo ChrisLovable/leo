@@ -103,6 +103,40 @@ body {
   overflow: hidden;
 }
 
+.view-switch-track::before,
+.view-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  opacity: 0.34;
+  pointer-events: none;
+}
+
+/* Left half: stylized South Africa flag look */
+.view-switch-track::before {
+  left: 0;
+  background:
+    linear-gradient(0deg, #002395 0 33%, #ffffff 33% 40%, #ffb612 40% 44%, #007a4d 44% 56%, #ffb612 56% 60%, #ffffff 60% 67%, #de3831 67% 100%),
+    linear-gradient(140deg, transparent 0 34%, #000000 34% 47%, transparent 47% 100%);
+}
+
+/* Right half: stylized UK flag look */
+.view-switch-track::after {
+  right: 0;
+  background:
+    linear-gradient(45deg, transparent 0 43%, #ffffff 43% 48%, transparent 48% 52%, #ffffff 52% 57%, transparent 57% 100%),
+    linear-gradient(-45deg, transparent 0 43%, #ffffff 43% 48%, transparent 48% 52%, #ffffff 52% 57%, transparent 57% 100%),
+    linear-gradient(90deg, transparent 0 42%, #ffffff 42% 58%, transparent 58% 100%),
+    linear-gradient(0deg, transparent 0 42%, #ffffff 42% 58%, transparent 58% 100%),
+    linear-gradient(45deg, transparent 0 46%, #c8102e 46% 49%, transparent 49% 51%, #c8102e 51% 54%, transparent 54% 100%),
+    linear-gradient(-45deg, transparent 0 46%, #c8102e 46% 49%, transparent 49% 51%, #c8102e 51% 54%, transparent 54% 100%),
+    linear-gradient(90deg, transparent 0 45%, #c8102e 45% 55%, transparent 55% 100%),
+    linear-gradient(0deg, transparent 0 45%, #c8102e 45% 55%, transparent 55% 100%),
+    #012169;
+}
+
 .view-switch-label {
   position: absolute;
   top: 50%;
