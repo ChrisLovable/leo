@@ -1,6 +1,7 @@
 import {
   getAnswerFromText,
   refineAnswer,
+  rewriteMyWordsText,
   transcribeAudio,
   writeEmailFromText,
 } from "./api.js";
@@ -17,6 +18,7 @@ const installBtn = document.getElementById("install-btn");
 const writeEmailBtn = document.getElementById("write-email-btn");
 const answerBtn = document.getElementById("answer-btn");
 const refineBtn = document.getElementById("refine-btn");
+const rewriteMyWordsBtn = document.querySelector('#tab-diktafoon [data-i18n="modeMyWords"]');
 const i18nTextEls = Array.from(document.querySelectorAll("[data-i18n]"));
 const i18nPlaceholderEls = Array.from(document.querySelectorAll("[data-i18n-placeholder]"));
 const startButtons = Array.from(document.querySelectorAll('[data-action="start"]'));
@@ -84,6 +86,8 @@ const MESSAGES = {
     fallbackRetry: "Probeer weer: fallback is nou aan.",
     fallbackActive: "Fallback is aktief: gebruik foon spraakherkenning.",
     fallbackUnsupported: "Foon se spraakherkenning word nie in hierdie blaaier ondersteun nie.",
+    rewritingMyWords: "Herskryf my woorde...",
+    rewrittenMyWordsDone: "Teks is herskryf.",
   },
   en: {
     headerTitle: "Afrikaans Dictation",
@@ -145,6 +149,8 @@ const MESSAGES = {
     fallbackRetry: "Try again: fallback is now enabled.",
     fallbackActive: "Fallback is active: using browser speech recognition.",
     fallbackUnsupported: "Browser speech recognition is not supported in this browser.",
+    rewritingMyWords: "Rewriting my words...",
+    rewrittenMyWordsDone: "Text rewritten.",
   },
 };
 
@@ -342,6 +348,24 @@ function bindGenericButtons() {
 }
 
 function bindAiButtons() {
+  rewriteMyWordsBtn?.addEventListener("click", async () => {
+    const source = readInputValue("diktafoon-text").trim();
+    if (!source) {
+      showToast(t("addTextFirst"));
+      return;
+    }
+    setBusy(t("rewritingMyWords"));
+    try {
+      const rewritten = await rewriteMyWordsText(source, language);
+      setInputValue("diktafoon-text", rewritten);
+      showToast(t("rewrittenMyWordsDone"));
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setReady();
+    }
+  });
+
   writeEmailBtn.addEventListener("click", async () => {
     const text = readInputValue("epos-text").trim();
     if (!text) {

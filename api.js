@@ -26,6 +26,10 @@ export async function refineAnswer(answerText, language) {
   return runAiEndpoint("/api/ai/refine", { answerText, language });
 }
 
+export async function rewriteMyWordsText(text, language) {
+  return runAiEndpoint("/api/ai/rewrite-my-words", { text, language });
+}
+
 async function runAiEndpoint(url, payload) {
   const response = await fetch(url, {
     method: "POST",

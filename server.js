@@ -80,6 +80,21 @@ app.post("/api/ai/refine", async (req, res) => {
   }
 });
 
+app.post("/api/ai/rewrite-my-words", async (req, res) => {
+  try {
+    const { text, language = "af" } = req.body || {};
+    if (!text) {
+      return res.status(400).json({ error: "Missing text." });
+    }
+    const systemPrompt = getRewriteMyWordsPrompt(language);
+    const userPrompt = `Received text:\n${text}`;
+    const responseText = await runOpenAi(systemPrompt, userPrompt);
+    return res.json({ text: responseText });
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "Rewrite failed." });
+  }
+});
+
 app.get(/.*/, (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
@@ -203,6 +218,19 @@ function getRefineSystemPrompt(language) {
     "Shorten where possible without losing meaning.",
     "Return only the improved final text.",
     "No markdown code blocks or extra commentary.",
+  ].join(" ");
+}
+
+function getRewriteMyWordsPrompt(language) {
+  const target = language === "af" ? "Afrikaans" : "English";
+  return [
+    "Take the received text.",
+    "Intelligently detect whether the source text is Afrikaans or English (or mixed).",
+    `Rewrite the text in proper ${target} based on the selected top language toggle.`,
+    "Preserve the original intent and important details.",
+    "Clean grammar, punctuation, and wording while keeping the style close to the original voice.",
+    "Return only the rewritten text and nothing else.",
+    "No markdown, no code blocks, no explanations.",
   ].join(" ");
 }
 
