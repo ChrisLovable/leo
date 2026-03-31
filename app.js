@@ -82,6 +82,7 @@ const MESSAGES = {
     installUnavailable: "Installeer tans nie beskikbaar nie",
     fallbackEnabled: "ElevenLabs geblokkeer. Gebruik nou tydelik foon spraakherkenning.",
     fallbackRetry: "Probeer weer: fallback is nou aan.",
+    fallbackUnsupported: "Foon se spraakherkenning word nie in hierdie blaaier ondersteun nie.",
   },
   en: {
     headerTitle: "Afrikaans Dictation",
@@ -141,6 +142,7 @@ const MESSAGES = {
     installUnavailable: "Install is not available yet",
     fallbackEnabled: "ElevenLabs blocked. Using browser speech recognition temporarily.",
     fallbackRetry: "Try again: fallback is now enabled.",
+    fallbackUnsupported: "Browser speech recognition is not supported in this browser.",
   },
 };
 
@@ -428,7 +430,8 @@ function stopRecording() {
 function startBrowserRecognition(startBtn) {
   const RecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!RecognitionClass) {
-    showToast(t("micUnavailable"));
+    debug("browser speech unsupported");
+    showToast(t("fallbackUnsupported"));
     return;
   }
 
