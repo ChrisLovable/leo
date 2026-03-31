@@ -65,11 +65,12 @@ body {
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  max-width: min(90vw, 560px);
-  margin: 0 auto;
+  justify-content: space-between;
+  gap: 0;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  margin-right: calc(50% - 50vw);
+  padding: 0 6px;
 }
 
 .app-logo {
