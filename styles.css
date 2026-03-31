@@ -23,6 +23,7 @@ body {
   color: var(--text);
   font-family: "Inter", sans-serif;
   padding: 12px;
+  overflow-x: hidden;
 }
 
 .hidden {
@@ -65,12 +66,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 18px;
+  gap: 12px;
+  width: min(90vw, 560px);
+  margin: 0 auto;
 }
 
 .app-logo {
-  width: 228px;
-  height: 228px;
+  width: min(48vw, 228px);
+  height: min(48vw, 228px);
   border-radius: 10px;
   object-fit: cover;
   border: none;
@@ -99,7 +102,7 @@ body {
   color: #ffffff;
   font-size: 1rem;
   font-weight: 700;
-  min-width: 64px;
+  min-width: 56px;
   min-height: 42px;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.2);
   box-shadow:
@@ -109,6 +112,14 @@ body {
     0 10px 16px rgba(0, 0, 0, 0.4);
   transform: translateY(8px) scale(0.995);
   transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+}
+
+.tabs,
+.screen,
+.developer-credit {
+  width: min(90vw, 560px);
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .lang-btn.active {
