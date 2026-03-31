@@ -161,6 +161,7 @@ const MESSAGES = {
 };
 
 let language = "af";
+const uiLanguage = "af";
 let activeInputId = "diktafoon-text";
 let mediaRecorder = null;
 let mediaStream = null;
@@ -792,7 +793,7 @@ function debug(message) {
 }
 
 function t(key) {
-  return MESSAGES[language][key] || key;
+  return MESSAGES[uiLanguage][key] || key;
 }
 
 function applyTranslations() {
