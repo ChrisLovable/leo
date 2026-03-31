@@ -77,7 +77,6 @@ const MESSAGES = {
     appShareCopied: "App-skakel gekopieer",
     appInstalled: "App is geinstalleer",
     installUnavailable: "Installeer tans nie beskikbaar nie",
-    backendUnavailableUsingBrowser: "Bediener-STT nie beskikbaar nie. Gebruik foon se stemherkenning.",
   },
   en: {
     headerTitle: "Afrikaans Dictation",
@@ -134,7 +133,6 @@ const MESSAGES = {
     appShareCopied: "App link copied",
     appInstalled: "App installed",
     installUnavailable: "Install is not available yet",
-    backendUnavailableUsingBrowser: "Server STT unavailable. Using phone speech recognition.",
   },
 };
 
@@ -147,8 +145,6 @@ let recording = false;
 let toastTimer = null;
 let activeStartButton = null;
 let deferredInstallPrompt = null;
-let speechRecognition = null;
-let useBrowserSttFallback = false;
 
 setup();
 
@@ -163,21 +159,7 @@ function setup() {
   updateClearButtonStates();
   setupInstallFlow();
   registerServiceWorker();
-  detectTranscriptionMode();
   setReady();
-}
-
-async function detectTranscriptionMode() {
-  try {
-    const response = await fetch("/api/health", { cache: "no-store" });
-    if (!response.ok) {
-      useBrowserSttFallback = true;
-      showToast(t("backendUnavailableUsingBrowser"));
-    }
-  } catch (_error) {
-    useBrowserSttFallback = true;
-    showToast(t("backendUnavailableUsingBrowser"));
-  }
 }
 
 function setupInstallFlow() {
@@ -360,14 +342,9 @@ async function startRecording(startBtn) {
     return;
   }
 
-  if (useBrowserSttFallback) {
-    startBrowserRecognition(startBtn);
-    return;
-  }
-
   const ready = await ensureRecorder();
   if (!ready) {
-    startBrowserRecognition(startBtn);
+    showToast(t("micUnavailable"));
     return;
   }
   audioChunks = [];
@@ -383,10 +360,6 @@ function stopRecording() {
   if (!recording) {
     return;
   }
-  if (speechRecognition) {
-    speechRecognition.stop();
-    return;
-  }
   recording = false;
   setRecorderButtonState(false);
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
@@ -394,58 +367,6 @@ function stopRecording() {
   } else {
     setReady();
   }
-}
-
-function startBrowserRecognition(startBtn) {
-  const RecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!RecognitionClass) {
-    showToast(t("micUnavailable"));
-    return;
-  }
-
-  if (!speechRecognition) {
-    speechRecognition = new RecognitionClass();
-    speechRecognition.continuous = true;
-    speechRecognition.interimResults = false;
-
-    speechRecognition.onresult = (event) => {
-      let transcript = "";
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        if (event.results[i].isFinal) {
-          transcript += `${event.results[i][0].transcript} `;
-        }
-      }
-      const finalText = transcript.trim();
-      if (!finalText) {
-        return;
-      }
-      const current = readInputValue(activeInputId);
-      const spacer = current.trim() ? " " : "";
-      setInputValue(activeInputId, `${current}${spacer}${finalText}`.trim());
-      showToast(t("textAdded"));
-    };
-
-    speechRecognition.onerror = () => {
-      recording = false;
-      setRecorderButtonState(false);
-      setReady();
-    };
-
-    speechRecognition.onend = () => {
-      recording = false;
-      setRecorderButtonState(false);
-      setReady();
-    };
-  }
-
-  speechRecognition.lang = language === "af" ? "af-ZA" : "en-US";
-  activeInputId = startBtn?.dataset.target || activeInputId;
-  activeStartButton = startBtn || null;
-  recording = true;
-  setRecorderButtonState(true);
-  setBusy(t("listening"));
-  showToast(t("listening"));
-  speechRecognition.start();
 }
 
 async function ensureRecorder() {
