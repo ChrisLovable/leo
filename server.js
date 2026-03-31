@@ -5,6 +5,7 @@ const path = require("path");
 const app = express();
 const port = process.env.PORT || 3000;
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const OPENAI_MODEL_FALLBACKS = [OPENAI_MODEL, "gpt-4o-mini", "gpt-4.1-mini"];
 
 app.use(express.static(__dirname));
 app.use(express.json({ limit: "2mb" }));
@@ -211,28 +212,39 @@ async function runOpenAi(systemPrompt, userPrompt) {
     throw new Error("Missing OPENAI_API_KEY");
   }
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: OPENAI_MODEL,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      temperature: 0.3,
-    }),
-  });
+  const modelsToTry = Array.from(new Set(OPENAI_MODEL_FALLBACKS.filter(Boolean)));
+  let lastError = "Unknown OpenAI failure";
 
-  if (!response.ok) {
+  for (const modelName of modelsToTry) {
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: modelName,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.3,
+      }),
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      return data?.choices?.[0]?.message?.content?.trim() || "";
+    }
+
     const raw = await response.text();
-    throw new Error(`OpenAI error: ${raw}`);
+    lastError = `model=${modelName} status=${response.status} ${raw}`;
+    const modelNotFound = response.status === 404 || /model/i.test(raw);
+    if (!modelNotFound) {
+      break;
+    }
   }
 
-  const data = await response.json();
-  return data?.choices?.[0]?.message?.content?.trim() || "";
+  throw new Error(`OpenAI error: ${lastError}`);
 }
 
