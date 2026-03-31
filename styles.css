@@ -75,15 +75,38 @@ body {
   overflow: visible;
 }
 
-.app-logo {
+.app-logo-stack {
+  position: relative;
   width: min(39.6vw, 205px);
   height: min(39.6vw, 205px);
+}
+
+.app-logo {
+  position: absolute;
+  inset: 0;
   border-radius: 10px;
   object-fit: cover;
   border: none;
   box-shadow: none;
   flex-shrink: 0;
   display: block;
+  transition: opacity 0.22s ease;
+}
+
+.app-logo.layer-af {
+  opacity: 1;
+}
+
+.app-logo.layer-en {
+  opacity: 0;
+}
+
+.app-logo-stack.lang-en .layer-af {
+  opacity: 0;
+}
+
+.app-logo-stack.lang-en .layer-en {
+  opacity: 1;
 }
 
 .view-switch {

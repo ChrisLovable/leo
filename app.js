@@ -13,7 +13,7 @@ const debugLogEl = document.getElementById("debug-log");
 const debugToggleEl = document.getElementById("debug-toggle");
 const viewSwitchEl = document.getElementById("view-switch");
 const viewSwitchThumbEl = document.getElementById("view-switch-thumb");
-const appLogoEl = document.getElementById("app-logo");
+const appLogoStackEl = document.querySelector(".app-logo-stack");
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
 const langEnBtn = document.getElementById("lang-en");
@@ -326,12 +326,8 @@ function updateSwitchVisuals() {
     language === "af"
       ? `translateX(calc(-50% - ${edgeOffsetPx}px))`
       : `translateX(calc(-50% + ${edgeOffsetPx}px))`;
-  if (appLogoEl) {
-    appLogoEl.src = language === "af" ? "/public/logo1e.jpg" : "/public/logo1a.jpg";
-    appLogoEl.onerror = function onLogoError() {
-      this.onerror = null;
-      this.src = "/public/logo1.jpg";
-    };
+  if (appLogoStackEl) {
+    appLogoStackEl.classList.toggle("lang-en", language === "en");
   }
 }
 

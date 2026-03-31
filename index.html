@@ -17,7 +17,10 @@
 </head>
 <body>
   <header class="topbar">
-    <img id="app-logo" src="/public/logo1a.jpg" alt="App logo" class="app-logo" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
+    <div class="app-logo-stack">
+      <img id="app-logo-af" src="/public/logo1e.jpg" alt="App logo Afrikaans" class="app-logo layer-af" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
+      <img id="app-logo-en" src="/public/logo1a.jpg" alt="App logo English" class="app-logo layer-en" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
+    </div>
   </header>
   <button class="install-btn hidden" id="install-btn" type="button" data-i18n="installApp">
     <span class="btn-label">Installeer app</span>
