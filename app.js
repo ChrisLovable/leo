@@ -164,6 +164,9 @@ setup();
 
 function setup() {
   debug("app boot");
+  debug(`ua: ${navigator.userAgent}`);
+  debug(`speech api: ${Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)}`);
+  debug(`fallback preset: ${useBrowserSpeechFallback ? "on" : "off"}`);
   bindTabs();
   bindLanguage();
   bindGenericButtons();
@@ -175,6 +178,7 @@ function setup() {
   setupInstallFlow();
   registerServiceWorker();
   probeHealth();
+  probeMicPermission();
   bindDebugToggle();
   setReady();
 }
@@ -196,6 +200,19 @@ async function probeHealth() {
     debug(`health ${response.status}: ${JSON.stringify(data)}`);
   } catch (error) {
     debug(`health failed: ${error?.message || "unknown error"}`);
+  }
+}
+
+async function probeMicPermission() {
+  try {
+    if (!navigator.permissions || !navigator.permissions.query) {
+      debug("mic permission api: unsupported");
+      return;
+    }
+    const result = await navigator.permissions.query({ name: "microphone" });
+    debug(`mic permission: ${result.state}`);
+  } catch (error) {
+    debug(`mic permission check failed: ${error?.message || "unknown error"}`);
   }
 }
 
@@ -440,6 +457,7 @@ function startBrowserRecognition(startBtn) {
 
   if (!speechRecognition) {
     speechRecognition = new RecognitionClass();
+    debug("browser speech instance created");
     speechRecognition.continuous = true;
     speechRecognition.interimResults = false;
 
@@ -468,6 +486,7 @@ function startBrowserRecognition(startBtn) {
     };
 
     speechRecognition.onend = () => {
+      debug("browser speech ended");
       recording = false;
       setRecorderButtonState(false);
       setReady();
@@ -475,6 +494,7 @@ function startBrowserRecognition(startBtn) {
   }
 
   speechRecognition.lang = language === "af" ? "af-ZA" : "en-US";
+  debug(`browser speech lang=${speechRecognition.lang}`);
   activeInputId = startBtn?.dataset?.target || activeInputId;
   activeStartButton = startBtn || null;
   recording = true;
@@ -482,11 +502,20 @@ function startBrowserRecognition(startBtn) {
   setBusy(t("listening"));
   showToast(t("listening"));
   debug(`browser speech started on ${activeInputId}`);
-  speechRecognition.start();
+  try {
+    speechRecognition.start();
+  } catch (error) {
+    debug(`browser speech start failed: ${error?.message || "unknown error"}`);
+    showToast(t("fallbackUnsupported"));
+    recording = false;
+    setRecorderButtonState(false);
+    setReady();
+  }
 }
 
 async function ensureRecorder() {
   if (mediaRecorder) {
+    debug("media recorder reused");
     return true;
   }
   try {
@@ -507,6 +536,10 @@ async function ensureRecorder() {
       await appendTranscription(blob);
       setReady();
     };
+    mediaRecorder.onerror = (event) => {
+      debug(`media recorder error: ${event?.error?.name || "unknown"}`);
+    };
+    debug(`media recorder ready (mime=${mediaRecorder.mimeType || "default"})`);
     return true;
   } catch (error) {
     debug(`getUserMedia failed: ${error?.message || "unknown error"}`);

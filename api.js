@@ -8,7 +8,8 @@ export async function transcribeAudio(audioBlob) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || "Transkripsie het misluk.");
+    const details = data.error || `HTTP ${response.status}`;
+    throw new Error(`Transkripsie het misluk. ${details}`);
   }
   return data.text || "";
 }
@@ -33,7 +34,8 @@ async function runAiEndpoint(url, payload) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.error || "AI versoek het misluk.");
+    const details = data.error || `HTTP ${response.status}`;
+    throw new Error(`AI versoek het misluk. ${details}`);
   }
   return data.text || "";
 }
