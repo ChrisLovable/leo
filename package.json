@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Lightweight Afrikaans speech-to-text web app (`af-ZA`) built for fast deployment and real-device testing.",
   "main": "server.js",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js"

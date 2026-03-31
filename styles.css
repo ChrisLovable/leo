@@ -8,6 +8,17 @@
   --accent: #2d6a2d;
   --accent-2: #1a3f1a;
   --danger: #c94c4c;
+  /* UI language: Afrikaans → Fredoka; English-only chrome → Playfair */
+  --font-af: "Fredoka One", sans-serif;
+  --font-en: "Playfair Display", Georgia, serif;
+  --app-max-w: 480px;
+  /* Content inset from physical top — notch / status / home indicator */
+  --app-safe-top: env(safe-area-inset-top, 0px);
+  --app-safe-right: env(safe-area-inset-right, 0px);
+  --app-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-safe-left: env(safe-area-inset-left, 0px);
+  --app-pad-x: 10px;
+  --app-pad-y: 12px;
 }
 
 *,
@@ -16,13 +27,28 @@
   box-sizing: border-box;
 }
 
+html {
+  background: var(--bg);
+  max-width: var(--app-max-w);
+  margin: 0 auto;
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
+  max-width: var(--app-max-w);
+  margin-left: auto;
+  margin-right: auto;
   background: #000000;
   color: var(--text);
-  font-family: "Inter", sans-serif;
-  padding: 12px 10px;
+  font-family: var(--font-af);
+  font-weight: 400;
+  padding-top: calc(var(--app-safe-top) + var(--app-pad-y));
+  padding-right: calc(var(--app-safe-right) + var(--app-pad-x));
+  padding-bottom: calc(var(--app-safe-bottom) + var(--app-pad-y));
+  padding-left: calc(var(--app-safe-left) + var(--app-pad-x));
   overflow-x: hidden;
 }
 
@@ -31,27 +57,28 @@ body {
 }
 
 .install-btn {
-  position: fixed;
-  top: 10px;
-  left: 10px;
-  z-index: 220;
-  min-height: 38px;
-  padding: 7px 10px;
-  border-radius: 10px;
+  position: relative;
+  z-index: 20;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 14px;
   border: 1px solid #1a3f1a;
   background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
   color: #ffffff;
+  font-family: var(--font-af);
   font-size: 0.82rem;
-  font-weight: 700;
+  font-weight: 400;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0;
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.22),
     inset 0 -3px 0 rgba(0, 0, 0, 0.24),
     0 6px 0 #0a4a31,
     0 10px 16px rgba(0, 0, 0, 0.45);
-  margin: 0;
+  margin: 0 0 14px;
 }
 
 .install-btn:active {
@@ -63,44 +90,43 @@ body {
     0 2px 6px rgba(0, 0, 0, 0.38);
 }
 
-.topbar {
+.hero-section {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0;
   width: 100%;
-  max-width: min(94vw, 560px);
+  max-width: var(--app-max-w);
   margin: 0 auto;
-  padding: 0 2px;
-  overflow: visible;
-  position: relative;
-  z-index: 2;
-  margin-bottom: -90px;
+  gap: 0;
 }
 
-.app-logo-stack {
+.mascot-image.app-logo-stack {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto;
+  width: 60%;
+  max-width: calc(0.6 * var(--app-max-w));
+  margin-bottom: -10px;
   position: relative;
-  width: min(79.2vw, 408px);
-  height: min(92vw, 472px);
+  z-index: 2;
   overflow: hidden;
   border-radius: 10px;
   isolation: isolate;
 }
 
-.app-logo {
-  position: absolute;
-  inset: 0;
+.mascot-image .app-logo {
+  grid-column: 1;
+  grid-row: 1;
   width: 100%;
-  height: 100%;
+  max-width: calc(0.6 * var(--app-max-w));
+  height: auto;
+  display: block;
   border-radius: 10px;
   object-fit: contain;
   object-position: center center;
   border: none;
   box-shadow: none;
-  flex-shrink: 0;
-  display: block;
   transition: opacity 0.22s ease;
-  transform: translate(0, 0);
 }
 
 .app-logo.layer-af {
@@ -109,6 +135,7 @@ body {
 
 .app-logo.layer-en {
   opacity: 0;
+  transform: translateY(5px);
 }
 
 .app-logo-stack.lang-en .layer-af {
@@ -119,70 +146,64 @@ body {
   opacity: 1;
 }
 
-.view-switch {
-  width: 100%;
-  max-width: min(82vw, 430px);
-  margin: 8px auto 10px;
+.language-toggle {
+  display: flex;
+  align-items: center;
+  width: calc(100% - 32px);
+  margin: 8px 16px 20px 16px;
+  background: rgba(26, 46, 26, 0.28);
+  border: 1px solid rgba(45, 106, 45, 0.38);
+  border-radius: 25px;
+  padding: 4px;
+  height: 42px;
+  box-sizing: border-box;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
-.view-switch-track {
-  position: relative;
-  height: 44px;
-  border-radius: 999px;
-  border: 1px solid rgba(17, 50, 17, 0.7);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.05) 22%, rgba(0, 0, 0, 0.22) 100%),
-    linear-gradient(180deg, rgba(13, 34, 13, 0.72) 0%, rgba(7, 22, 7, 0.72) 100%);
-  box-shadow:
-    inset 0 10px 18px rgba(0, 0, 0, 0.5),
-    inset 0 -2px 3px rgba(255, 255, 255, 0.06),
-    0 6px 12px rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-  backdrop-filter: blur(1px);
-}
-
-.view-switch-label {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 0.74rem;
+.lang-option {
+  flex: 1;
+  text-align: center;
+  border-radius: 20px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-weight: 700;
-  color: #9cc79c;
-  opacity: 0.8;
-  user-select: none;
-  pointer-events: none;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+  margin: 0;
+  padding: 0 6px;
+  background: transparent;
+  color: #ffffff;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.view-switch-label.left {
-  left: 14px;
+.lang-option.lang-af {
+  font-family: var(--font-af);
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.view-switch-label.right {
-  right: 14px;
+.lang-option.lang-en {
+  font-family: var(--font-en);
+  font-size: 0.88rem;
+  letter-spacing: 0.06em;
 }
 
-.view-switch-thumb {
-  position: absolute;
-  top: 3px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 42%;
-  height: 38px;
-  border-radius: 999px;
-  border: 1px solid #1a4a1a;
-  background:
-    linear-gradient(180deg, #62b162 0%, #3a833a 55%, #235f23 100%);
+.lang-option.active {
+  background: rgba(45, 106, 45, 0.72);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.28),
-    0 4px 0 #1b451b,
-    0 8px 14px rgba(0, 0, 0, 0.5);
-  transition: transform 0.12s ease;
-  touch-action: none;
+    inset 2px 2px 4px rgba(26, 63, 26, 0.85),
+    inset -1px -1px 3px rgba(61, 140, 61, 0.45);
+  color: #ffffff;
 }
 
-.view-switch-thumb.dragging {
-  transition: none;
+.lang-option.inactive {
+  background: transparent;
+  color: #666666;
 }
 
 .first-screen-note {
@@ -222,7 +243,7 @@ body {
 .screen,
 .developer-credit {
   width: 100%;
-  max-width: min(94vw, 560px);
+  max-width: var(--app-max-w);
   margin-left: auto;
   margin-right: auto;
 }
@@ -262,12 +283,6 @@ body {
     inset 0 -2px 0 rgba(0, 0, 0, 0.25),
     0 1px 0 #0a4a31,
     0 2px 6px rgba(0, 0, 0, 0.42);
-}
-
-@media (min-width: 420px) {
-  .topbar {
-    gap: 28px;
-  }
 }
 
 .tabs {
@@ -336,14 +351,15 @@ body {
   filter: saturate(0.55) brightness(0.85);
 }
 
+/* Main wrapper: no card — avoids square top-left from old tab-style radius */
 .screen {
   margin-top: 0;
-  border: 1px solid var(--border);
-  border-radius: 0 14px 14px 14px;
-  background: rgba(10, 18, 13, 0.45);
-  padding: 12px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
   position: relative;
-  z-index: 10;
+  z-index: auto;
 }
 
 .tab-panel {
@@ -356,25 +372,45 @@ body {
 
 .input-box {
   width: 100%;
-  min-height: 140px;
+  min-height: 8.75rem;
   max-height: 42vh;
   resize: vertical;
   border-radius: 6px;
   border: 1px solid #0d1f0d;
   background: #0a1a0a;
   color: #ffffff;
-  font-family: monospace;
+  font-family: var(--font-af);
   padding: 14px;
-  font-size: 0.82rem;
-  line-height: 1.45;
+  font-size: calc(0.82rem + 5px);
+  line-height: 1.62;
+  letter-spacing: 0.03em;
   margin-bottom: 10px;
   box-shadow:
     inset 3px 3px 8px rgba(0, 0, 0, 0.8),
     inset -1px -1px 3px rgba(255, 255, 255, 0.03);
 }
 
-#diktafoon-text {
-  margin-top: 50px;
+.hero-section .input-box {
+  width: 100%;
+  position: relative;
+  z-index: 1;
+  min-height: min(14vh, 6rem);
+  max-height: 20vh;
+  padding: 7px;
+  font-size: calc(0.41rem + 2.5px);
+  line-height: 1.1;
+  /* Version marker: red dot top-right (remove when no longer needed) */
+  background:
+    radial-gradient(circle at calc(100% - 9px) 9px, #ff2a2a 0 4px, transparent 5px),
+    #0a1a0a;
+}
+
+#tab-diktafoon #language-toggle,
+#tab-diktafoon .install-btn,
+#tab-diktafoon .btn-grid,
+#tab-diktafoon .nav-actions {
+  position: relative;
+  z-index: 3;
 }
 
 .input-box.output {
@@ -387,7 +423,7 @@ body {
 
 .btn-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 14px;
   margin-bottom: 34px;
 }
@@ -402,8 +438,9 @@ body {
   border: 1px solid var(--accent);
   background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
   color: #ffffff;
+  font-family: var(--font-af);
   font-size: 0.82rem;
-  font-weight: 700;
+  font-weight: 400;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.28),
@@ -509,18 +546,6 @@ body {
 }
 
 .btn[data-action="clear"] {
-  transform: translateY(12px) scale(0.995);
-  background: linear-gradient(180deg, #285d28 0%, #214d21 55%, #163616 100%);
-  border-color: #1a3f1a;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.25),
-    0 1px 0 #4fa329,
-    0 2px 6px rgba(0, 0, 0, 0.42);
-  filter: saturate(0.55) brightness(0.82);
-}
-
-.btn[data-action="clear"].has-text {
   transform: translateY(0);
   background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
   border-color: var(--accent);
@@ -540,6 +565,7 @@ body {
   margin: 12px 0 0;
   text-align: center;
   color: #9ec59e;
+  font-family: var(--font-af);
   font-size: 0.84rem;
   line-height: 1.4;
 }
@@ -547,7 +573,7 @@ body {
 .toast {
   position: fixed;
   left: 50%;
-  top: 12px;
+  top: calc(var(--app-safe-top) + 12px);
   bottom: auto;
   transform: translateX(-50%) translateY(-10px);
   opacity: 0;
@@ -555,6 +581,7 @@ body {
   border: 1px solid #2f7a55;
   border-radius: 999px;
   color: #e9fff3;
+  font-family: var(--font-af);
   padding: 9px 14px;
   transition: all 0.2s ease;
   pointer-events: none;
@@ -571,7 +598,7 @@ body {
   left: 50%;
   top: 56%;
   transform: translate(-50%, -50%);
-  width: min(92vw, 560px);
+  width: min(100%, var(--app-max-w));
   z-index: 260;
   max-height: 56vh;
   overflow: auto;
@@ -589,8 +616,8 @@ body {
 
 .debug-toggle {
   position: fixed;
-  right: 10px;
-  bottom: 10px;
+  right: calc(var(--app-safe-right) + 10px);
+  bottom: calc(var(--app-safe-bottom) + 10px);
   z-index: 270;
   min-height: 34px;
   min-width: 68px;
@@ -599,8 +626,9 @@ body {
   border: 1px solid #2d6a2d;
   background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
   color: #ffffff;
+  font-family: var(--font-af);
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 400;
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.22),
     inset 0 -3px 0 rgba(0, 0, 0, 0.24),

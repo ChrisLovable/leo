@@ -11,8 +11,8 @@ const statusEl = document.getElementById("status-line");
 const toastEl = document.getElementById("toast");
 const debugLogEl = document.getElementById("debug-log");
 const debugToggleEl = document.getElementById("debug-toggle");
-const viewSwitchEl = document.getElementById("view-switch");
-const viewSwitchThumbEl = document.getElementById("view-switch-thumb");
+const languageToggleEl = document.getElementById("language-toggle");
+const langOptionEls = Array.from(document.querySelectorAll(".language-toggle .lang-option"));
 const appLogoStackEl = document.querySelector(".app-logo-stack");
 const appLogoAfEl = document.getElementById("app-logo-af");
 const appLogoEnEl = document.getElementById("app-logo-en");
@@ -56,7 +56,7 @@ const MESSAGES = {
     btnWhatsapp: "Kopieer na WhatsApp",
     btnShareAppWhatsapp: "Deel Dikta-Tor",
     installApp: "Installeer Dikta-Tor",
-    dictationPlaceholder: "Tik of praat jou hart uit met Dikta-Tor, jou Afrikaanse diktafoon",
+    dictationPlaceholder: "Tik of praat jou hart uit teenoor Dikta-Tor, jou Afrikaanse diktafoon",
     emailInputPlaceholder: "Dikteer of tik jou notas vir die epos...",
     emailOutputPlaceholder: "AI epos verskyn hier...",
     answerContextPlaceholder: "Plak konteks / bron-teks hier...",
@@ -125,7 +125,7 @@ function setup() {
   bindTabs();
   bindGenericButtons();
   bindAiButtons();
-  bindViewSwitch();
+  bindLanguageToggle();
   autoGrowAll();
   setLanguage("af", false);
   setRecorderButtonState(false);
@@ -241,85 +241,19 @@ function switchPanel(tabKey) {
   });
 }
 
-function bindViewSwitch() {
-  if (!viewSwitchEl || !viewSwitchThumbEl) {
+function bindLanguageToggle() {
+  if (!languageToggleEl || langOptionEls.length === 0) {
     return;
   }
-  let dragging = false;
-  let startX = 0;
-  let deltaX = 0;
-  let edgeOffsetPx = 70;
-  let startOffsetPx = 0;
-  let dragPosPx = 0;
-
-  const getEdgeOffset = () => {
-    const track = viewSwitchEl.querySelector(".view-switch-track");
-    if (!track) {
-      return 70;
-    }
-    const trackWidth = track.clientWidth;
-    const thumbWidth = viewSwitchThumbEl.clientWidth || 0;
-    const offset = Math.max(10, Math.round((trackWidth - thumbWidth) / 2 - 10));
-    return offset;
-  };
-
-  const resetThumb = () => {
-    viewSwitchThumbEl.classList.remove("dragging");
-    updateSwitchVisuals();
-    deltaX = 0;
-  };
-
-  const applyLanguageByDelta = (swipeDelta) => {
-    if (swipeDelta > 0) {
-      setLanguage("en", false);
-    } else if (swipeDelta < 0) {
-      setLanguage("af", false);
-    }
-  };
-
-  viewSwitchThumbEl.addEventListener("pointerdown", (event) => {
-    dragging = true;
-    edgeOffsetPx = getEdgeOffset();
-    startOffsetPx = language === "af" ? -edgeOffsetPx : edgeOffsetPx;
-    dragPosPx = startOffsetPx;
-    startX = event.clientX;
-    deltaX = 0;
-    viewSwitchThumbEl.classList.add("dragging");
-    viewSwitchThumbEl.setPointerCapture(event.pointerId);
+  langOptionEls.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.lang;
+      if (next === "af" || next === "en") {
+        setLanguage(next, false);
+      }
+    });
   });
-
-  viewSwitchThumbEl.addEventListener("pointermove", (event) => {
-    if (!dragging) {
-      return;
-    }
-    deltaX = event.clientX - startX;
-    dragPosPx = Math.max(-edgeOffsetPx, Math.min(edgeOffsetPx, startOffsetPx + deltaX));
-    viewSwitchThumbEl.style.transform = `translateX(calc(-50% + ${dragPosPx}px))`;
-    const blend = (dragPosPx + edgeOffsetPx) / (2 * edgeOffsetPx);
-    setLogoBlend(blend);
-  });
-
-  viewSwitchThumbEl.addEventListener("pointerup", (event) => {
-    if (!dragging) {
-      return;
-    }
-    dragging = false;
-    viewSwitchThumbEl.releasePointerCapture(event.pointerId);
-    applyLanguageByDelta(dragPosPx);
-    resetThumb();
-  });
-
-  viewSwitchThumbEl.addEventListener("pointercancel", () => {
-    dragging = false;
-    resetThumb();
-  });
-
-  window.addEventListener("resize", () => {
-    edgeOffsetPx = getEdgeOffset();
-    updateSwitchVisuals();
-  });
-
-  updateSwitchVisuals();
+  updateLanguageToggleVisuals();
 }
 
 function setLogoBlend(value) {
@@ -331,22 +265,18 @@ function setLogoBlend(value) {
   appLogoEnEl.style.opacity = String(blend);
 }
 
-function updateSwitchVisuals() {
-  if (!viewSwitchThumbEl) {
-    return;
-  }
-  const track = viewSwitchEl?.querySelector(".view-switch-track");
-  const trackWidth = track?.clientWidth || 0;
-  const thumbWidth = viewSwitchThumbEl.clientWidth || 0;
-  const edgeOffsetPx = Math.max(10, Math.round((trackWidth - thumbWidth) / 2 - 10));
-  viewSwitchThumbEl.style.transform =
-    language === "af"
-      ? `translateX(calc(-50% - ${edgeOffsetPx}px))`
-      : `translateX(calc(-50% + ${edgeOffsetPx}px))`;
+function updateLanguageToggleVisuals() {
   setLogoBlend(language === "af" ? 0 : 1);
   if (appLogoStackEl) {
     appLogoStackEl.classList.toggle("lang-en", language === "en");
   }
+  langOptionEls.forEach((btn) => {
+    const isAf = btn.dataset.lang === "af";
+    const on = (isAf && language === "af") || (!isAf && language === "en");
+    btn.classList.toggle("active", on);
+    btn.classList.toggle("inactive", !on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
 }
 
 function bindLanguage() {
@@ -366,7 +296,7 @@ function setLanguage(nextLanguage, showToastMessage = true) {
     langAfBtn.classList.toggle("force-depressed", language === "en");
   }
   applyTranslations();
-  updateSwitchVisuals();
+  updateLanguageToggleVisuals();
   if (!showToastMessage) {
     return;
   }

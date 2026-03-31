@@ -114,8 +114,9 @@ app.get(/.*/, (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
 
-app.listen(port, () => {
-  console.log(`Server running on http://localhost:${port}`);
+const host = process.env.HOST || "0.0.0.0";
+app.listen(port, host, () => {
+  console.log(`Server listening on http://${host}:${port}`);
 });
 
 async function transcribeElevenLabs(audioBuffer, mimeType) {

@@ -2,7 +2,7 @@
 <html lang="af">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#000000">
@@ -12,32 +12,30 @@
   <link rel="manifest" href="/public/manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Playfair+Display:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="app-logo-stack">
-      <img id="app-logo-af" src="/public/logo1e.jpg" alt="App logo Afrikaans" class="app-logo layer-af" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
-      <img id="app-logo-en" src="/public/logo1a.jpg" alt="App logo English" class="app-logo layer-en" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
-    </div>
-  </header>
-  <div class="install-row">
-    <button class="install-btn hidden" id="install-btn" type="button" data-i18n="installApp">
-      <span class="btn-label">Installeer app</span>
-    </button>
-  </div>
-
   <main class="screen">
     <section class="tab-panel active" id="tab-diktafoon">
-      <div class="view-switch" id="view-switch" aria-label="Skerm skakelaar links regs">
-        <div class="view-switch-track">
-          <span class="view-switch-label left">Afrikaans</span>
-          <span class="view-switch-label right">English</span>
-          <button class="view-switch-thumb" id="view-switch-thumb" type="button" aria-label="Skuif links of regs"></button>
+      <div class="hero-section">
+        <div class="mascot-image app-logo-stack">
+          <img id="app-logo-af" src="/public/logo1ebg.png" alt="App logo Afrikaans" class="app-logo layer-af" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
+          <img id="app-logo-en" src="/public/logo1abg.png" alt="App logo English" class="app-logo layer-en" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
+        </div>
+        <textarea id="diktafoon-text" class="input-box" placeholder="Praat of tik hier..." data-i18n-placeholder="dictationPlaceholder"></textarea>
+        <div class="language-toggle" id="language-toggle" role="group" aria-label="Taal">
+          <button type="button" class="lang-option lang-af active" data-lang="af" aria-pressed="true">
+            Afrikaans!
+          </button>
+          <button type="button" class="lang-option lang-en inactive" data-lang="en" aria-pressed="false">
+            English
+          </button>
         </div>
       </div>
-      <textarea id="diktafoon-text" class="input-box" placeholder="Praat of tik hier..." data-i18n-placeholder="dictationPlaceholder"></textarea>
+      <button class="install-btn hidden" id="install-btn" type="button" data-i18n="installApp">
+        <span class="btn-label">Installeer app</span>
+      </button>
       <div class="btn-grid">
         <button class="btn primary" data-action="start" data-target="diktafoon-text" data-i18n="btnStart">Begin</button>
         <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>

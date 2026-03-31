@@ -1,15 +1,17 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# After connect: set ELEVENLABS_API_KEY and OPENAI_API_KEY in the dashboard (sync: false).
 services:
   - type: web
-    name: dikta-tor
+    name: phonedictator
     runtime: node
     plan: free
-    branch: master
     buildCommand: npm install
-    startCommand: npm run dev
+    startCommand: npm start
+    healthCheckPath: /api/health
     envVars:
+      - key: NODE_VERSION
+        value: "20"
       - key: ELEVENLABS_API_KEY
         sync: false
       - key: OPENAI_API_KEY
         sync: false
-      - key: OPENAI_MODEL
-        value: gpt-4o-mini
