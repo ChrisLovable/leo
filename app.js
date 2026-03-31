@@ -30,7 +30,7 @@ const clearButtons = Array.from(document.querySelectorAll('[data-action="clear"]
 const MESSAGES = {
   af: {
     headerTitle: "Afrikaans Dikteer",
-    appTitle: "Praat in enige taal. Resultate in Afrikaans.",
+    appTitle: "Dikta-Tor: Ons taal. Ons tor. Hy sit jou tor weer terug!",
     langAfr: "Afr",
     langEng: "Eng",
     tabDictation: "Diktafoon",
@@ -95,7 +95,7 @@ const MESSAGES = {
   },
   en: {
     headerTitle: "Afrikaans Dictation",
-    appTitle: "Speak in any language. Results in English.",
+    appTitle: "Dikta-Tor: Ons taal. Ons tor. Hy sit jou tor weer terug!",
     langAfr: "Afr",
     langEng: "Eng",
     tabDictation: "Dictation",
