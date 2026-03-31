@@ -32,7 +32,7 @@ const MESSAGES = {
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord 'n epos",
     btnStart: "Begin praat",
-    btnStop: "Stop praat",
+    btnStop: "Klaar gepraat",
     btnClear: "Vee teks uit",
     btnCopy: "Kopieer teks",
     modeMyWords: "Herskryf : My woorde",
