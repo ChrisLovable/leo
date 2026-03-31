@@ -64,7 +64,7 @@ body {
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 0;
   width: 100%;
   max-width: min(94vw, 560px);

@@ -118,7 +118,6 @@ function setup() {
   debug(`speech api: ${Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)}`);
   debug(`fallback preset: ${useBrowserSpeechFallback ? "on" : "off"}`);
   bindTabs();
-  bindLanguage();
   bindGenericButtons();
   bindAiButtons();
   autoGrowAll();
@@ -239,16 +238,21 @@ function bindTabs() {
 }
 
 function bindLanguage() {
+  if (!langAfBtn || !langEnBtn) {
+    return;
+  }
   langAfBtn.addEventListener("click", () => setLanguage("af"));
   langEnBtn.addEventListener("click", () => setLanguage("en"));
 }
 
 function setLanguage(nextLanguage, showToastMessage = true) {
   language = nextLanguage;
-  langAfBtn.classList.toggle("active", language === "af");
-  langEnBtn.classList.toggle("active", language === "en");
-  langEnBtn.classList.toggle("force-depressed", language === "af");
-  langAfBtn.classList.toggle("force-depressed", language === "en");
+  if (langAfBtn && langEnBtn) {
+    langAfBtn.classList.toggle("active", language === "af");
+    langEnBtn.classList.toggle("active", language === "en");
+    langEnBtn.classList.toggle("force-depressed", language === "af");
+    langAfBtn.classList.toggle("force-depressed", language === "en");
+  }
   applyTranslations();
   if (!showToastMessage) {
     return;
