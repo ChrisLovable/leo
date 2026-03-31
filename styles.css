@@ -84,7 +84,7 @@ body {
 
 .view-switch {
   width: 100%;
-  max-width: min(94vw, 560px);
+  max-width: min(82vw, 430px);
   margin: 8px auto 10px;
 }
 
@@ -110,7 +110,7 @@ body {
   top: 0;
   bottom: 0;
   width: 50%;
-  opacity: 0.34;
+  opacity: 0.2;
   pointer-events: none;
 }
 
@@ -118,7 +118,7 @@ body {
 .view-switch-track::before {
   left: 0;
   background:
-    linear-gradient(0deg, #002395 0 33%, #ffffff 33% 40%, #ffb612 40% 44%, #007a4d 44% 56%, #ffb612 56% 60%, #ffffff 60% 67%, #de3831 67% 100%),
+    linear-gradient(0deg, #001f7a 0 33%, #f4f4f4 33% 40%, #d39b0d 40% 44%, #04633f 44% 56%, #d39b0d 56% 60%, #f4f4f4 60% 67%, #b72b23 67% 100%),
     linear-gradient(140deg, transparent 0 34%, #000000 34% 47%, transparent 47% 100%);
 }
 
@@ -134,7 +134,7 @@ body {
     linear-gradient(-45deg, transparent 0 46%, #c8102e 46% 49%, transparent 49% 51%, #c8102e 51% 54%, transparent 54% 100%),
     linear-gradient(90deg, transparent 0 45%, #c8102e 45% 55%, transparent 55% 100%),
     linear-gradient(0deg, transparent 0 45%, #c8102e 45% 55%, transparent 55% 100%),
-    #012169;
+    #0a2e73;
 }
 
 .view-switch-label {
