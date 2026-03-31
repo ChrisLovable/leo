@@ -77,8 +77,8 @@ body {
 
 .app-logo-stack {
   position: relative;
-  width: min(19.8vw, 102px);
-  height: min(23vw, 118px);
+  width: min(39.6vw, 204px);
+  height: min(46vw, 236px);
   overflow: hidden;
   border-radius: 10px;
   isolation: isolate;
