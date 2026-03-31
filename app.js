@@ -354,6 +354,7 @@ function bindAiButtons() {
       showToast(t("addTextFirst"));
       return;
     }
+    const latchStartMs = Date.now();
     rewriteMyWordsBtn.classList.add("is-latched");
     rewriteMyWordsBtn.disabled = true;
     setBusy(t("rewritingMyWords"));
@@ -364,6 +365,11 @@ function bindAiButtons() {
     } catch (error) {
       showToast(error.message);
     } finally {
+      const minLatchMs = 700;
+      const elapsedMs = Date.now() - latchStartMs;
+      if (elapsedMs < minLatchMs) {
+        await new Promise((resolve) => setTimeout(resolve, minLatchMs - elapsedMs));
+      }
       rewriteMyWordsBtn.disabled = false;
       rewriteMyWordsBtn.classList.remove("is-latched");
       setReady();
