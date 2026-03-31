@@ -80,6 +80,7 @@ const MESSAGES = {
     appInstalled: "App is geinstalleer",
     installUnavailable: "Installeer tans nie beskikbaar nie",
     fallbackEnabled: "ElevenLabs geblokkeer. Gebruik nou tydelik foon spraakherkenning.",
+    fallbackRetry: "Probeer weer: fallback is nou aan.",
   },
   en: {
     headerTitle: "Afrikaans Dictation",
@@ -137,6 +138,7 @@ const MESSAGES = {
     appInstalled: "App installed",
     installUnavailable: "Install is not available yet",
     fallbackEnabled: "ElevenLabs blocked. Using browser speech recognition temporarily.",
+    fallbackRetry: "Try again: fallback is now enabled.",
   },
 };
 
@@ -519,14 +521,26 @@ async function appendTranscription(blob) {
   } catch (error) {
     debug(`transcribe failed: ${error?.message || "unknown error"}`);
     const rawMessage = String(error?.message || "").toLowerCase();
+    if (!useBrowserSpeechFallback) {
+      useBrowserSpeechFallback = true;
+      debug("switched to browser speech fallback after transcription error");
+      if (
+        rawMessage.includes("unusual") ||
+        rawMessage.includes("free tier") ||
+        rawMessage.includes("abuse")
+      ) {
+        showToast(t("fallbackEnabled"));
+      } else {
+        showToast(t("fallbackRetry"));
+      }
+      return;
+    }
     if (
       rawMessage.includes("unusual") ||
       rawMessage.includes("free tier") ||
       rawMessage.includes("abuse")
     ) {
-      useBrowserSpeechFallback = true;
       showToast(t("fallbackEnabled"));
-      debug("switched to browser speech fallback");
     }
     showToast(error.message);
   }
