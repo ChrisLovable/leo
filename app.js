@@ -267,9 +267,9 @@ function bindViewSwitch() {
 
   const applyLanguageByDelta = (swipeDelta) => {
     if (swipeDelta > 0) {
-      setLanguage("af", false);
-    } else if (swipeDelta < 0) {
       setLanguage("en", false);
+    } else if (swipeDelta < 0) {
+      setLanguage("af", false);
     }
   };
 
@@ -324,8 +324,8 @@ function updateSwitchVisuals() {
   const edgeOffsetPx = Math.max(1, Math.round((trackWidth - thumbWidth) / 2 - 1));
   viewSwitchThumbEl.style.transform =
     language === "af"
-      ? `translateX(calc(-50% + ${edgeOffsetPx}px))`
-      : `translateX(calc(-50% - ${edgeOffsetPx}px))`;
+      ? `translateX(calc(-50% - ${edgeOffsetPx}px))`
+      : `translateX(calc(-50% + ${edgeOffsetPx}px))`;
   if (appLogoEl) {
     appLogoEl.src = language === "af" ? "/public/logo1e.jpg" : "/public/logo1a.jpg";
     appLogoEl.onerror = function onLogoError() {
