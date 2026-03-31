@@ -379,6 +379,9 @@ function bindAiButtons() {
 
 async function startRecording(startBtn) {
   if (recording) {
+    if (activeStartButton === startBtn) {
+      stopRecording();
+    }
     return;
   }
 
