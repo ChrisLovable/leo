@@ -32,7 +32,7 @@ const MESSAGES = {
     tabDictation: "Diktafoon",
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord 'n epos",
-    btnStart: "Begin praat",
+    btnStart: "Praat met my",
     btnStop: "Klaar gepraat",
     btnClear: "Vee teks uit",
     btnCopy: "Kopieer teks",
