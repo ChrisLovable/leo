@@ -254,9 +254,9 @@ function bindViewSwitch() {
   };
 
   const applyLanguageByDelta = (swipeDelta) => {
-    if (swipeDelta > 45) {
+    if (swipeDelta > 0) {
       setLanguage("en", false);
-    } else if (swipeDelta < -45) {
+    } else if (swipeDelta < 0) {
       setLanguage("af", false);
     }
   };
