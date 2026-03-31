@@ -505,6 +505,9 @@ async function startRecording(startBtn) {
 
 function stopRecording() {
   if (!recording) {
+    setRecorderButtonState(false);
+    setReady();
+    debug("stop pressed while idle; UI reset");
     return;
   }
   if (useBrowserSpeechFallback && speechRecognition) {
@@ -568,7 +571,8 @@ function startBrowserRecognition(startBtn) {
     };
   }
 
-  speechRecognition.lang = language === "af" ? "af-ZA" : "en-US";
+  // Dictation input is Afrikaans-only.
+  speechRecognition.lang = "af-ZA";
   debug(`browser speech lang=${speechRecognition.lang}`);
   activeInputId = startBtn?.dataset?.target || activeInputId;
   activeStartButton = startBtn || null;
