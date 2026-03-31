@@ -8,6 +8,7 @@ import {
 const statusEl = document.getElementById("status-line");
 const toastEl = document.getElementById("toast");
 const debugLogEl = document.getElementById("debug-log");
+const debugToggleEl = document.getElementById("debug-toggle");
 const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
@@ -162,7 +163,18 @@ function setup() {
   setupInstallFlow();
   registerServiceWorker();
   probeHealth();
+  bindDebugToggle();
   setReady();
+}
+
+function bindDebugToggle() {
+  if (!debugToggleEl || !debugLogEl) {
+    return;
+  }
+  debugToggleEl.addEventListener("click", () => {
+    const hidden = debugLogEl.classList.toggle("hidden");
+    debugToggleEl.textContent = hidden ? "Debug" : "Hide debug";
+  });
 }
 
 async function probeHealth() {
