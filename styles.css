@@ -73,8 +73,8 @@ body {
 }
 
 .app-logo {
-  width: min(44vw, 228px);
-  height: min(44vw, 228px);
+  width: min(22vw, 114px);
+  height: min(22vw, 114px);
   border-radius: 10px;
   object-fit: cover;
   border: none;
