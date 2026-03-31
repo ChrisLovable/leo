@@ -14,6 +14,8 @@ const debugToggleEl = document.getElementById("debug-toggle");
 const viewSwitchEl = document.getElementById("view-switch");
 const viewSwitchThumbEl = document.getElementById("view-switch-thumb");
 const appLogoStackEl = document.querySelector(".app-logo-stack");
+const appLogoAfEl = document.getElementById("app-logo-af");
+const appLogoEnEl = document.getElementById("app-logo-en");
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
 const langEnBtn = document.getElementById("lang-en");
@@ -247,6 +249,8 @@ function bindViewSwitch() {
   let startX = 0;
   let deltaX = 0;
   let edgeOffsetPx = 70;
+  let startOffsetPx = 0;
+  let dragPosPx = 0;
 
   const getEdgeOffset = () => {
     const track = viewSwitchEl.querySelector(".view-switch-track");
@@ -276,6 +280,8 @@ function bindViewSwitch() {
   viewSwitchThumbEl.addEventListener("pointerdown", (event) => {
     dragging = true;
     edgeOffsetPx = getEdgeOffset();
+    startOffsetPx = language === "af" ? -edgeOffsetPx : edgeOffsetPx;
+    dragPosPx = startOffsetPx;
     startX = event.clientX;
     deltaX = 0;
     viewSwitchThumbEl.classList.add("dragging");
@@ -287,8 +293,10 @@ function bindViewSwitch() {
       return;
     }
     deltaX = event.clientX - startX;
-    const capped = Math.max(-edgeOffsetPx, Math.min(edgeOffsetPx, deltaX));
-    viewSwitchThumbEl.style.transform = `translateX(calc(-50% + ${capped}px))`;
+    dragPosPx = Math.max(-edgeOffsetPx, Math.min(edgeOffsetPx, startOffsetPx + deltaX));
+    viewSwitchThumbEl.style.transform = `translateX(calc(-50% + ${dragPosPx}px))`;
+    const blend = (dragPosPx + edgeOffsetPx) / (2 * edgeOffsetPx);
+    setLogoBlend(blend);
   });
 
   viewSwitchThumbEl.addEventListener("pointerup", (event) => {
@@ -297,7 +305,7 @@ function bindViewSwitch() {
     }
     dragging = false;
     viewSwitchThumbEl.releasePointerCapture(event.pointerId);
-    applyLanguageByDelta(deltaX);
+    applyLanguageByDelta(dragPosPx);
     resetThumb();
   });
 
@@ -314,6 +322,15 @@ function bindViewSwitch() {
   updateSwitchVisuals();
 }
 
+function setLogoBlend(value) {
+  if (!appLogoAfEl || !appLogoEnEl) {
+    return;
+  }
+  const blend = Math.max(0, Math.min(1, value));
+  appLogoAfEl.style.opacity = String(1 - blend);
+  appLogoEnEl.style.opacity = String(blend);
+}
+
 function updateSwitchVisuals() {
   if (!viewSwitchThumbEl) {
     return;
@@ -326,6 +343,7 @@ function updateSwitchVisuals() {
     language === "af"
       ? `translateX(calc(-50% - ${edgeOffsetPx}px))`
       : `translateX(calc(-50% + ${edgeOffsetPx}px))`;
+  setLogoBlend(language === "af" ? 0 : 1);
   if (appLogoStackEl) {
     appLogoStackEl.classList.toggle("lang-en", language === "en");
   }
