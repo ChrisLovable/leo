@@ -339,6 +339,10 @@ body {
     inset -1px -1px 3px rgba(255, 255, 255, 0.03);
 }
 
+#diktafoon-text {
+  margin-top: 50px;
+}
+
 .input-box.output {
   background: #0a1a0a;
   border-color: #0d1f0d;
