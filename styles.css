@@ -104,8 +104,8 @@ body {
   display: grid;
   grid-template-columns: 1fr;
   grid-template-rows: auto;
-  width: 60%;
-  max-width: calc(0.6 * var(--app-max-w));
+  width: 45%;
+  max-width: calc(0.45 * var(--app-max-w));
   margin-bottom: -10px;
   position: relative;
   z-index: 2;
@@ -118,7 +118,7 @@ body {
   grid-column: 1;
   grid-row: 1;
   width: 100%;
-  max-width: calc(0.6 * var(--app-max-w));
+  max-width: calc(0.45 * var(--app-max-w));
   height: auto;
   display: block;
   border-radius: 10px;
@@ -151,6 +151,8 @@ body {
   align-items: center;
   width: calc(100% - 32px);
   margin: 8px 16px 20px 16px;
+  position: relative;
+  z-index: 40;
   background: rgba(26, 46, 26, 0.28);
   border: 1px solid rgba(45, 106, 45, 0.38);
   border-radius: 25px;
@@ -159,6 +161,7 @@ body {
   box-sizing: border-box;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  isolation: isolate;
 }
 
 .lang-option {
@@ -171,6 +174,9 @@ body {
   justify-content: center;
   font-weight: 700;
   cursor: pointer;
+  position: relative;
+  z-index: 1;
+  touch-action: manipulation;
   transition: all 0.2s;
   border: none;
   margin: 0;
@@ -394,19 +400,22 @@ body {
   width: 100%;
   position: relative;
   z-index: 1;
-  min-height: min(14vh, 6rem);
-  max-height: 20vh;
-  padding: 7px;
-  font-size: calc(0.41rem + 2.5px);
-  line-height: 1.1;
-  /* Version marker: red dot top-right (remove when no longer needed) */
+  min-height: min(28vh, 12rem);
+  max-height: 40vh;
+  padding: 14px;
+  font-size: calc(2.05rem + 12.5px);
+  line-height: 1.45;
+  /* Version marker: yellow dot top-right (remove when no longer needed) */
   background:
-    radial-gradient(circle at calc(100% - 9px) 9px, #ff2a2a 0 4px, transparent 5px),
+    radial-gradient(circle at calc(100% - 12px) 12px, #ffd400 0 5px, transparent 6px),
     #0a1a0a;
 }
 
-#tab-diktafoon #language-toggle,
-#tab-diktafoon .install-btn,
+#tab-diktafoon .install-btn {
+  position: relative;
+  z-index: 2;
+}
+
 #tab-diktafoon .btn-grid,
 #tab-diktafoon .nav-actions {
   position: relative;
@@ -423,9 +432,13 @@ body {
 
 .btn-grid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 14px;
-  margin-bottom: 34px;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 10px;
+  margin-bottom: 28px;
+}
+
+.btn-grid .btn.action-wide {
+  grid-column: 1 / -1;
 }
 
 .nav-actions {
