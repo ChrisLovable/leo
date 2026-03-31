@@ -546,7 +546,7 @@ function showToast(message) {
   toastEl.textContent = message;
   toastEl.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 2200);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 3600);
 }
 
 function debug(message) {

@@ -436,8 +436,9 @@ body {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%) translateY(10px);
+  top: 12px;
+  bottom: auto;
+  transform: translateX(-50%) translateY(-10px);
   opacity: 0;
   background: #153326;
   border: 1px solid #2f7a55;
@@ -446,6 +447,7 @@ body {
   padding: 9px 14px;
   transition: all 0.2s ease;
   pointer-events: none;
+  z-index: 200;
 }
 
 .toast.show {
