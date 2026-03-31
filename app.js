@@ -37,7 +37,7 @@ const MESSAGES = {
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord 'n epos",
     btnStart: "Praat met my",
-    btnStartListening: "Ek's besig om te luister",
+    btnStartListening: "Dikta-Tor luister aandagtig......",
     btnStop: "Klaar gepraat",
     btnClear: "Vee teks uit",
     btnCopy: "Kopieer teks",
