@@ -259,7 +259,7 @@ function bindViewSwitch() {
     }
     const trackWidth = track.clientWidth;
     const thumbWidth = viewSwitchThumbEl.clientWidth || 0;
-    const offset = Math.max(4, Math.round((trackWidth - thumbWidth) / 2 - 4));
+    const offset = Math.max(10, Math.round((trackWidth - thumbWidth) / 2 - 10));
     return offset;
   };
 
@@ -338,7 +338,7 @@ function updateSwitchVisuals() {
   const track = viewSwitchEl?.querySelector(".view-switch-track");
   const trackWidth = track?.clientWidth || 0;
   const thumbWidth = viewSwitchThumbEl.clientWidth || 0;
-  const edgeOffsetPx = Math.max(4, Math.round((trackWidth - thumbWidth) / 2 - 4));
+  const edgeOffsetPx = Math.max(10, Math.round((trackWidth - thumbWidth) / 2 - 10));
   viewSwitchThumbEl.style.transform =
     language === "af"
       ? `translateX(calc(-50% - ${edgeOffsetPx}px))`
