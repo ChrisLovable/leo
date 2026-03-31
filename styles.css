@@ -27,16 +27,16 @@ body {
 }
 
 .app-heading {
-  margin: 0 10px 0 0;
+  margin: 4px auto 10px;
   color: #ffffff;
   font-size: 0.95rem;
   font-weight: 700;
   line-height: 1.15;
-  text-align: left;
+  text-align: center;
   font-family: "Comic Sans MS", "Comic Neue", cursive;
   display: flex;
   flex-direction: column;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .hidden {
@@ -89,7 +89,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 0;
   width: 100%;
   max-width: min(94vw, 560px);
   margin: 0 auto;
