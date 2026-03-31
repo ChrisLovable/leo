@@ -19,19 +19,19 @@
   <header class="topbar">
     <img id="app-logo" src="/public/logo1a.jpg" alt="App logo" class="app-logo" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
   </header>
-  <div class="view-switch" id="view-switch" aria-label="Skerm skakelaar links regs">
-    <div class="view-switch-track">
-      <span class="view-switch-label left">Afrikaans</span>
-      <span class="view-switch-label right">English</span>
-      <button class="view-switch-thumb" id="view-switch-thumb" type="button" aria-label="Skuif links of regs"></button>
-    </div>
-  </div>
   <button class="install-btn hidden" id="install-btn" type="button" data-i18n="installApp">
     <span class="btn-label">Installeer app</span>
   </button>
 
   <main class="screen">
     <section class="tab-panel active" id="tab-diktafoon">
+      <div class="view-switch" id="view-switch" aria-label="Skerm skakelaar links regs">
+        <div class="view-switch-track">
+          <span class="view-switch-label left">Afrikaans</span>
+          <span class="view-switch-label right">English</span>
+          <button class="view-switch-thumb" id="view-switch-thumb" type="button" aria-label="Skuif links of regs"></button>
+        </div>
+      </div>
       <textarea id="diktafoon-text" class="input-box" placeholder="Praat of tik hier..." data-i18n-placeholder="dictationPlaceholder"></textarea>
       <div class="btn-grid nav-actions">
         <button class="btn" type="button" data-action="open-email" data-i18n="tabEmail">Skryf 'n epos</button>
