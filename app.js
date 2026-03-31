@@ -33,6 +33,7 @@ const MESSAGES = {
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord 'n epos",
     btnStart: "Praat met my",
+    btnStartListening: "Ek's besig om te luister",
     btnStop: "Klaar gepraat",
     btnClear: "Vee teks uit",
     btnCopy: "Kopieer teks",
@@ -91,6 +92,7 @@ const MESSAGES = {
     tabEmail: "Write an email",
     tabAnswer: "Reply to an email",
     btnStart: "Start speaking",
+    btnStartListening: "I'm listening",
     btnStop: "Stop speaking",
     btnClear: "Clear text",
     btnCopy: "Copy text",
@@ -634,6 +636,7 @@ function setRecorderButtonState(isRecording) {
     const isActiveStart = btn === activeStartButton && isRecording;
     btn.classList.toggle("is-latched", isActiveStart);
     btn.setAttribute("aria-pressed", isActiveStart ? "true" : "false");
+    btn.textContent = isActiveStart ? t("btnStartListening") : t("btnStart");
   });
   stopButtons.forEach((btn) => {
     btn.disabled = !isRecording;
