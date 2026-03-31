@@ -13,7 +13,7 @@ const debugLogEl = document.getElementById("debug-log");
 const debugToggleEl = document.getElementById("debug-toggle");
 const viewSwitchEl = document.getElementById("view-switch");
 const viewSwitchThumbEl = document.getElementById("view-switch-thumb");
-const switchDisplayImageEl = document.getElementById("switch-display-image");
+const appLogoEl = document.getElementById("app-logo");
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
 const langEnBtn = document.getElementById("lang-en");
@@ -112,7 +112,6 @@ let deferredInstallPrompt = null;
 let speechRecognition = null;
 let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
 let recordingStartedAtMs = 0;
-let currentPanelKey = "diktafoon";
 
 setup();
 
@@ -235,11 +234,9 @@ function bindTabs() {
 }
 
 function switchPanel(tabKey) {
-  currentPanelKey = tabKey;
   tabPanels.forEach((panel) => {
     panel.classList.toggle("active", panel.id === `tab-${tabKey}`);
   });
-  updateSwitchVisuals();
 }
 
 function bindViewSwitch() {
@@ -256,12 +253,11 @@ function bindViewSwitch() {
     deltaX = 0;
   };
 
-  const panelOrder = ["diktafoon", "epos", "antwoord"];
-  const moveByDelta = (step) => {
-    const index = panelOrder.indexOf(currentPanelKey);
-    const nextIndex = Math.min(panelOrder.length - 1, Math.max(0, index + step));
-    if (nextIndex !== index) {
-      switchPanel(panelOrder[nextIndex]);
+  const applyLanguageByDelta = (swipeDelta) => {
+    if (swipeDelta > 45) {
+      setLanguage("en", false);
+    } else if (swipeDelta < -45) {
+      setLanguage("af", false);
     }
   };
 
@@ -288,11 +284,7 @@ function bindViewSwitch() {
     }
     dragging = false;
     viewSwitchThumbEl.releasePointerCapture(event.pointerId);
-    if (deltaX > 45) {
-      moveByDelta(1);
-    } else if (deltaX < -45) {
-      moveByDelta(-1);
-    }
+    applyLanguageByDelta(deltaX);
     resetThumb();
   });
 
@@ -308,19 +300,14 @@ function updateSwitchVisuals() {
   if (!viewSwitchThumbEl) {
     return;
   }
-  const thumbMap = {
-    diktafoon: "translateX(calc(-50% - 74px))",
-    epos: "translateX(-50%)",
-    antwoord: "translateX(calc(-50% + 74px))",
-  };
-  viewSwitchThumbEl.style.transform = thumbMap[currentPanelKey] || "translateX(-50%)";
-  if (switchDisplayImageEl) {
-    const imageMap = {
-      diktafoon: "/public/logo1.jpg",
-      epos: "/public/logo192.png",
-      antwoord: "/public/logo512.png",
+  viewSwitchThumbEl.style.transform =
+    language === "af" ? "translateX(calc(-50% - 74px))" : "translateX(calc(-50% + 74px))";
+  if (appLogoEl) {
+    appLogoEl.src = language === "af" ? "/public/logo1a.jpg" : "/public/logo1e.jpg";
+    appLogoEl.onerror = function onLogoError() {
+      this.onerror = null;
+      this.src = "/public/logo1.jpg";
     };
-    switchDisplayImageEl.src = imageMap[currentPanelKey] || "/public/logo1.jpg";
   }
 }
 
@@ -341,6 +328,7 @@ function setLanguage(nextLanguage, showToastMessage = true) {
     langAfBtn.classList.toggle("force-depressed", language === "en");
   }
   applyTranslations();
+  updateSwitchVisuals();
   if (!showToastMessage) {
     return;
   }
