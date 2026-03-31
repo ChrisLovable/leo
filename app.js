@@ -41,7 +41,7 @@ const MESSAGES = {
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord 'n epos",
     backToDictation: "Terug na Diktafoon",
-    btnStart: "Praat jou hart uit",
+    btnStart: "Gesels met Dikta-Tor",
     btnStartListening: "Dikta-Tor luister aandagtig......",
     btnStop: "Moeg gepraat",
     btnClear: "Vee teks uit",
