@@ -82,6 +82,7 @@ const MESSAGES = {
     installUnavailable: "Installeer tans nie beskikbaar nie",
     fallbackEnabled: "ElevenLabs geblokkeer. Gebruik nou tydelik foon spraakherkenning.",
     fallbackRetry: "Probeer weer: fallback is nou aan.",
+    fallbackActive: "Fallback is aktief: gebruik foon spraakherkenning.",
     fallbackUnsupported: "Foon se spraakherkenning word nie in hierdie blaaier ondersteun nie.",
   },
   en: {
@@ -142,6 +143,7 @@ const MESSAGES = {
     installUnavailable: "Install is not available yet",
     fallbackEnabled: "ElevenLabs blocked. Using browser speech recognition temporarily.",
     fallbackRetry: "Try again: fallback is now enabled.",
+    fallbackActive: "Fallback is active: using browser speech recognition.",
     fallbackUnsupported: "Browser speech recognition is not supported in this browser.",
   },
 };
@@ -156,7 +158,7 @@ let toastTimer = null;
 let activeStartButton = null;
 let deferredInstallPrompt = null;
 let speechRecognition = null;
-let useBrowserSpeechFallback = false;
+let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
 
 setup();
 
@@ -388,6 +390,7 @@ async function startRecording(startBtn) {
   }
 
   if (useBrowserSpeechFallback) {
+    showToast(t("fallbackActive"));
     startBrowserRecognition(startBtn);
     return;
   }
@@ -531,6 +534,7 @@ async function appendTranscription(blob) {
     const rawMessage = String(error?.message || "").toLowerCase();
     if (!useBrowserSpeechFallback) {
       useBrowserSpeechFallback = true;
+      localStorage.setItem("useBrowserSpeechFallback", "1");
       debug("switched to browser speech fallback after transcription error");
       if (
         rawMessage.includes("unusual") ||
