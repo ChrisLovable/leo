@@ -31,10 +31,8 @@ body {
 }
 
 .install-btn {
-  position: fixed;
-  top: 10px;
-  right: 10px;
-  z-index: 120;
+  position: relative;
+  z-index: 20;
   min-height: 38px;
   padding: 7px 10px;
   border-radius: 10px;
@@ -51,6 +49,7 @@ body {
     inset 0 -3px 0 rgba(0, 0, 0, 0.24),
     0 6px 0 #0a4a31,
     0 10px 16px rgba(0, 0, 0, 0.45);
+  margin: 8px auto 10px;
 }
 
 .install-btn:active {
