@@ -95,6 +95,21 @@ app.post("/api/ai/rewrite-my-words", async (req, res) => {
   }
 });
 
+app.post("/api/ai/rewrite-best-choice", async (req, res) => {
+  try {
+    const { text, language = "af" } = req.body || {};
+    if (!text) {
+      return res.status(400).json({ error: "Missing text." });
+    }
+    const systemPrompt = getRewriteBestChoicePrompt(language);
+    const userPrompt = `Received text:\n${text}`;
+    const responseText = await runOpenAi(systemPrompt, userPrompt);
+    return res.json({ text: responseText });
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "Best-choice rewrite failed." });
+  }
+});
+
 app.get(/.*/, (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
@@ -229,6 +244,19 @@ function getRewriteMyWordsPrompt(language) {
     `Rewrite the text in proper ${target} based on the selected top language toggle.`,
     "Preserve the original intent and important details.",
     "Clean grammar, punctuation, and wording while keeping the style close to the original voice.",
+    "Return only the rewritten text and nothing else.",
+    "No markdown, no code blocks, no explanations.",
+  ].join(" ");
+}
+
+function getRewriteBestChoicePrompt(language) {
+  const target = language === "af" ? "Afrikaans" : "English";
+  return [
+    "Take the received text.",
+    "Interpret the meaning intelligently, including mixed or imperfect input.",
+    `Return a well-structured, well-formulated, and well-written output in proper ${target} based on the selected top language.`,
+    "Preserve the core meaning and intent.",
+    "Improve clarity, structure, grammar, and overall writing quality.",
     "Return only the rewritten text and nothing else.",
     "No markdown, no code blocks, no explanations.",
   ].join(" ");

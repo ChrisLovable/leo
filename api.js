@@ -30,6 +30,10 @@ export async function rewriteMyWordsText(text, language) {
   return runAiEndpoint("/api/ai/rewrite-my-words", { text, language });
 }
 
+export async function rewriteBestChoiceText(text, language) {
+  return runAiEndpoint("/api/ai/rewrite-best-choice", { text, language });
+}
+
 async function runAiEndpoint(url, payload) {
   const response = await fetch(url, {
     method: "POST",

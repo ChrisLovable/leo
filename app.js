@@ -1,6 +1,7 @@
 import {
   getAnswerFromText,
   refineAnswer,
+  rewriteBestChoiceText,
   rewriteMyWordsText,
   transcribeAudio,
   writeEmailFromText,
@@ -19,6 +20,7 @@ const writeEmailBtn = document.getElementById("write-email-btn");
 const answerBtn = document.getElementById("answer-btn");
 const refineBtn = document.getElementById("refine-btn");
 const rewriteMyWordsBtn = document.querySelector('#tab-diktafoon [data-i18n="modeMyWords"]');
+const rewriteBestChoiceBtn = document.querySelector('#tab-diktafoon [data-i18n="modeBestChoice"]');
 const i18nTextEls = Array.from(document.querySelectorAll("[data-i18n]"));
 const i18nPlaceholderEls = Array.from(document.querySelectorAll("[data-i18n-placeholder]"));
 const startButtons = Array.from(document.querySelectorAll('[data-action="start"]'));
@@ -88,6 +90,8 @@ const MESSAGES = {
     fallbackUnsupported: "Foon se spraakherkenning word nie in hierdie blaaier ondersteun nie.",
     rewritingMyWords: "Herskryf my woorde...",
     rewrittenMyWordsDone: "Teks is herskryf.",
+    rewritingBestChoice: "Herskryf beste woordkeuse...",
+    rewrittenBestChoiceDone: "Beste woordkeuse is klaar.",
   },
   en: {
     headerTitle: "Afrikaans Dictation",
@@ -151,6 +155,8 @@ const MESSAGES = {
     fallbackUnsupported: "Browser speech recognition is not supported in this browser.",
     rewritingMyWords: "Rewriting my words...",
     rewrittenMyWordsDone: "Text rewritten.",
+    rewritingBestChoice: "Rewriting with best wording...",
+    rewrittenBestChoiceDone: "Best wording ready.",
   },
 };
 
@@ -373,6 +379,34 @@ function bindAiButtons() {
       }
       rewriteMyWordsBtn.disabled = false;
       rewriteMyWordsBtn.classList.remove("is-latched");
+      setReady();
+    }
+  });
+
+  rewriteBestChoiceBtn?.addEventListener("click", async () => {
+    const source = readInputValue("diktafoon-text").trim();
+    if (!source) {
+      showToast(t("addTextFirst"));
+      return;
+    }
+    const latchStartMs = Date.now();
+    rewriteBestChoiceBtn.classList.add("is-latched");
+    rewriteBestChoiceBtn.disabled = true;
+    setBusy(t("rewritingBestChoice"));
+    try {
+      const rewritten = await rewriteBestChoiceText(source, language);
+      setInputValue("diktafoon-text", rewritten);
+      showToast(t("rewrittenBestChoiceDone"));
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      const minLatchMs = 700;
+      const elapsedMs = Date.now() - latchStartMs;
+      if (elapsedMs < minLatchMs) {
+        await new Promise((resolve) => setTimeout(resolve, minLatchMs - elapsedMs));
+      }
+      rewriteBestChoiceBtn.disabled = false;
+      rewriteBestChoiceBtn.classList.remove("is-latched");
       setReady();
     }
   });
