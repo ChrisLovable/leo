@@ -354,6 +354,8 @@ function bindAiButtons() {
       showToast(t("addTextFirst"));
       return;
     }
+    rewriteMyWordsBtn.classList.add("is-latched");
+    rewriteMyWordsBtn.disabled = true;
     setBusy(t("rewritingMyWords"));
     try {
       const rewritten = await rewriteMyWordsText(source, language);
@@ -362,6 +364,8 @@ function bindAiButtons() {
     } catch (error) {
       showToast(error.message);
     } finally {
+      rewriteMyWordsBtn.disabled = false;
+      rewriteMyWordsBtn.classList.remove("is-latched");
       setReady();
     }
   });
