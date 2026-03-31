@@ -11,6 +11,8 @@ const statusEl = document.getElementById("status-line");
 const toastEl = document.getElementById("toast");
 const debugLogEl = document.getElementById("debug-log");
 const debugToggleEl = document.getElementById("debug-toggle");
+const viewSwitchEl = document.getElementById("view-switch");
+const viewSwitchThumbEl = document.getElementById("view-switch-thumb");
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
 const langEnBtn = document.getElementById("lang-en");
@@ -109,6 +111,7 @@ let deferredInstallPrompt = null;
 let speechRecognition = null;
 let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
 let recordingStartedAtMs = 0;
+let currentPanelKey = "diktafoon";
 
 setup();
 
@@ -120,6 +123,7 @@ function setup() {
   bindTabs();
   bindGenericButtons();
   bindAiButtons();
+  bindViewSwitch();
   autoGrowAll();
   setLanguage("af", false);
   setRecorderButtonState(false);
@@ -230,8 +234,69 @@ function bindTabs() {
 }
 
 function switchPanel(tabKey) {
+  currentPanelKey = tabKey;
   tabPanels.forEach((panel) => {
     panel.classList.toggle("active", panel.id === `tab-${tabKey}`);
+  });
+}
+
+function bindViewSwitch() {
+  if (!viewSwitchEl || !viewSwitchThumbEl) {
+    return;
+  }
+  let dragging = false;
+  let startX = 0;
+  let deltaX = 0;
+
+  const resetThumb = () => {
+    viewSwitchThumbEl.classList.remove("dragging");
+    viewSwitchThumbEl.style.transform = "translateX(-50%)";
+    deltaX = 0;
+  };
+
+  const panelOrder = ["diktafoon", "epos", "antwoord"];
+  const moveByDelta = (step) => {
+    const index = panelOrder.indexOf(currentPanelKey);
+    const nextIndex = Math.min(panelOrder.length - 1, Math.max(0, index + step));
+    if (nextIndex !== index) {
+      switchPanel(panelOrder[nextIndex]);
+    }
+  };
+
+  viewSwitchThumbEl.addEventListener("pointerdown", (event) => {
+    dragging = true;
+    startX = event.clientX;
+    deltaX = 0;
+    viewSwitchThumbEl.classList.add("dragging");
+    viewSwitchThumbEl.setPointerCapture(event.pointerId);
+  });
+
+  viewSwitchThumbEl.addEventListener("pointermove", (event) => {
+    if (!dragging) {
+      return;
+    }
+    deltaX = event.clientX - startX;
+    const capped = Math.max(-70, Math.min(70, deltaX));
+    viewSwitchThumbEl.style.transform = `translateX(calc(-50% + ${capped}px))`;
+  });
+
+  viewSwitchThumbEl.addEventListener("pointerup", (event) => {
+    if (!dragging) {
+      return;
+    }
+    dragging = false;
+    viewSwitchThumbEl.releasePointerCapture(event.pointerId);
+    if (deltaX > 45) {
+      moveByDelta(1);
+    } else if (deltaX < -45) {
+      moveByDelta(-1);
+    }
+    resetThumb();
+  });
+
+  viewSwitchThumbEl.addEventListener("pointercancel", () => {
+    dragging = false;
+    resetThumb();
   });
 }
 
