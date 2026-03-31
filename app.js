@@ -7,6 +7,7 @@ import {
 
 const statusEl = document.getElementById("status-line");
 const toastEl = document.getElementById("toast");
+const debugLogEl = document.getElementById("debug-log");
 const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
@@ -149,6 +150,7 @@ let deferredInstallPrompt = null;
 setup();
 
 function setup() {
+  debug("app boot");
   bindTabs();
   bindLanguage();
   bindGenericButtons();
@@ -159,7 +161,18 @@ function setup() {
   updateClearButtonStates();
   setupInstallFlow();
   registerServiceWorker();
+  probeHealth();
   setReady();
+}
+
+async function probeHealth() {
+  try {
+    const response = await fetch("/api/health", { cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+    debug(`health ${response.status}: ${JSON.stringify(data)}`);
+  } catch (error) {
+    debug(`health failed: ${error?.message || "unknown error"}`);
+  }
 }
 
 function setupInstallFlow() {
@@ -344,6 +357,7 @@ async function startRecording(startBtn) {
 
   const ready = await ensureRecorder();
   if (!ready) {
+    debug("recorder init failed");
     showToast(t("micUnavailable"));
     return;
   }
@@ -354,6 +368,7 @@ async function startRecording(startBtn) {
   setRecorderButtonState(true);
   setBusy(t("listening"));
   showToast(t("listening"));
+  debug(`recording started on ${activeInputId}`);
 }
 
 function stopRecording() {
@@ -363,8 +378,10 @@ function stopRecording() {
   recording = false;
   setRecorderButtonState(false);
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
+    debug("recording stop requested");
     mediaRecorder.stop();
   } else {
+    debug("recording stop fallback");
     setReady();
   }
 }
@@ -387,21 +404,26 @@ async function ensureRecorder() {
 
     mediaRecorder.onstop = async () => {
       const blob = new Blob(audioChunks, { type: "audio/webm" });
+      debug(`recording stopped, blob bytes=${blob.size}`);
       await appendTranscription(blob);
       setReady();
     };
     return true;
-  } catch (_error) {
+  } catch (error) {
+    debug(`getUserMedia failed: ${error?.message || "unknown error"}`);
     return false;
   }
 }
 
 async function appendTranscription(blob) {
   setBusy(t("transcribing"));
+  debug("sending audio to /api/transcribe");
   try {
     const text = await transcribeAudio(blob);
+    debug(`transcribe ok, chars=${text.length}`);
     if (!text.trim()) {
       showToast(t("noSpeechFound"));
+      debug("transcribe returned empty text");
       return;
     }
     const current = readInputValue(activeInputId);
@@ -409,6 +431,7 @@ async function appendTranscription(blob) {
     setInputValue(activeInputId, `${current}${spacer}${text}`.trim());
     showToast(t("textAdded"));
   } catch (error) {
+    debug(`transcribe failed: ${error?.message || "unknown error"}`);
     showToast(error.message);
   }
 }
@@ -524,6 +547,18 @@ function showToast(message) {
   toastEl.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 2200);
+}
+
+function debug(message) {
+  if (!debugLogEl) {
+    return;
+  }
+  const now = new Date();
+  const ts = now.toLocaleTimeString([], { hour12: false });
+  const line = `[${ts}] ${message}`;
+  const current = debugLogEl.textContent || "";
+  const lines = `${line}\n${current}`.split("\n").slice(0, 18).join("\n");
+  debugLogEl.textContent = lines;
 }
 
 function t(key) {

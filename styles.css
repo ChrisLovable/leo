@@ -452,3 +452,22 @@ body {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+.debug-log {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 130;
+  max-height: 28vh;
+  overflow: auto;
+  border: 1px solid #1f4b2c;
+  background: rgba(5, 16, 8, 0.96);
+  color: #d2ffd9;
+  font-family: monospace;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  border-radius: 8px;
+  padding: 8px;
+  white-space: pre-wrap;
+}
