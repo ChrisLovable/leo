@@ -165,6 +165,7 @@ let activeStartButton = null;
 let deferredInstallPrompt = null;
 let speechRecognition = null;
 let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
+let recordingStartedAtMs = 0;
 
 setup();
 
@@ -435,7 +436,11 @@ function bindAiButtons() {
 async function startRecording(startBtn) {
   if (recording) {
     if (activeStartButton === startBtn) {
-      stopRecording();
+      const elapsed = Date.now() - recordingStartedAtMs;
+      // Prevent immediate self-stop from the same tap sequence on mobile.
+      if (elapsed > 700) {
+        stopRecording();
+      }
     }
     return;
   }
@@ -455,6 +460,7 @@ async function startRecording(startBtn) {
   audioChunks = [];
   mediaRecorder.start();
   recording = true;
+  recordingStartedAtMs = Date.now();
   activeStartButton = startBtn || null;
   setRecorderButtonState(true);
   setBusy(t("listening"));
