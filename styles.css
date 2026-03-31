@@ -26,6 +26,17 @@ body {
   overflow-x: hidden;
 }
 
+.app-heading {
+  width: 100%;
+  max-width: min(94vw, 560px);
+  margin: 0 auto 8px;
+  color: #ffffff;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
 .hidden {
   display: none !important;
 }
