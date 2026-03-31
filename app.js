@@ -230,13 +230,20 @@ function isStandaloneMode() {
 }
 
 async function registerServiceWorker() {
+  // Disable service worker caching during active debug/deploy cycles.
   if (!("serviceWorker" in navigator)) {
     return;
   }
   try {
-    await navigator.serviceWorker.register("/sw.js");
-  } catch (_error) {
-    // Keep the app functional even if service worker registration fails.
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((registration) => registration.unregister()));
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    }
+    debug("service worker/cache cleared");
+  } catch (error) {
+    debug(`service worker clear failed: ${error?.message || "unknown error"}`);
   }
 }
 
