@@ -246,6 +246,18 @@ function bindViewSwitch() {
   let dragging = false;
   let startX = 0;
   let deltaX = 0;
+  let edgeOffsetPx = 70;
+
+  const getEdgeOffset = () => {
+    const track = viewSwitchEl.querySelector(".view-switch-track");
+    if (!track) {
+      return 70;
+    }
+    const trackWidth = track.clientWidth;
+    const thumbWidth = viewSwitchThumbEl.clientWidth || 0;
+    const offset = Math.max(46, Math.round((trackWidth - thumbWidth) / 2 - 6));
+    return offset;
+  };
 
   const resetThumb = () => {
     viewSwitchThumbEl.classList.remove("dragging");
@@ -263,6 +275,7 @@ function bindViewSwitch() {
 
   viewSwitchThumbEl.addEventListener("pointerdown", (event) => {
     dragging = true;
+    edgeOffsetPx = getEdgeOffset();
     startX = event.clientX;
     deltaX = 0;
     viewSwitchThumbEl.classList.add("dragging");
@@ -274,7 +287,7 @@ function bindViewSwitch() {
       return;
     }
     deltaX = event.clientX - startX;
-    const capped = Math.max(-70, Math.min(70, deltaX));
+    const capped = Math.max(-edgeOffsetPx, Math.min(edgeOffsetPx, deltaX));
     viewSwitchThumbEl.style.transform = `translateX(calc(-50% + ${capped}px))`;
   });
 
@@ -293,6 +306,11 @@ function bindViewSwitch() {
     resetThumb();
   });
 
+  window.addEventListener("resize", () => {
+    edgeOffsetPx = getEdgeOffset();
+    updateSwitchVisuals();
+  });
+
   updateSwitchVisuals();
 }
 
@@ -300,8 +318,14 @@ function updateSwitchVisuals() {
   if (!viewSwitchThumbEl) {
     return;
   }
+  const track = viewSwitchEl?.querySelector(".view-switch-track");
+  const trackWidth = track?.clientWidth || 0;
+  const thumbWidth = viewSwitchThumbEl.clientWidth || 0;
+  const edgeOffsetPx = Math.max(46, Math.round((trackWidth - thumbWidth) / 2 - 6));
   viewSwitchThumbEl.style.transform =
-    language === "af" ? "translateX(calc(-50% - 74px))" : "translateX(calc(-50% + 74px))";
+    language === "af"
+      ? `translateX(calc(-50% - ${edgeOffsetPx}px))`
+      : `translateX(calc(-50% + ${edgeOffsetPx}px))`;
   if (appLogoEl) {
     appLogoEl.src = language === "af" ? "/public/logo1a.jpg" : "/public/logo1e.jpg";
     appLogoEl.onerror = function onLogoError() {
