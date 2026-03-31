@@ -56,7 +56,7 @@ const MESSAGES = {
     btnWhatsapp: "Kopieer na WhatsApp",
     btnShareAppWhatsapp: "Deel Dikta-Tor",
     installApp: "Installeer Dikta-Tor",
-    dictationPlaceholder: "Praat of tik hier...",
+    dictationPlaceholder: "Tik of praat hier met Dikta-Tor jou Afrikaanse diktafoon....",
     emailInputPlaceholder: "Dikteer of tik jou notas vir die epos...",
     emailOutputPlaceholder: "AI epos verskyn hier...",
     answerContextPlaceholder: "Plak konteks / bron-teks hier...",
