@@ -40,11 +40,9 @@ app.post("/api/ai/email", async (req, res) => {
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
-    const prompt = language === "af"
-      ? "Skryf 'n netjiese, professionele epos op grond van die insette. Hou dit duidelik en bondig."
-      : "Turn the input into a clean, professional email. Keep it clear and concise.";
-    const languageRule = getResponseLanguageInstruction(language);
-    const responseText = await runOpenAi(`${prompt} ${languageRule}`, text);
+    const systemPrompt = getEmailSystemPrompt(language);
+    const userPrompt = `Raw notes/input:\n${text}`;
+    const responseText = await runOpenAi(systemPrompt, userPrompt);
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Email generation failed." });
@@ -57,12 +55,9 @@ app.post("/api/ai/answer", async (req, res) => {
     if (!contextText || !questionText) {
       return res.status(400).json({ error: "Missing context or question." });
     }
-    const prompt = language === "af"
-      ? "Lees die konteks en antwoord die vraag duidelik. Wees prakties en reguit."
-      : "Read the context and answer the question clearly. Be practical and direct.";
-    const languageRule = getResponseLanguageInstruction(language);
-    const userText = `KONTEKS:\n${contextText}\n\nVRAAG:\n${questionText}`;
-    const responseText = await runOpenAi(`${prompt} ${languageRule}`, userText);
+    const systemPrompt = getAnswerSystemPrompt(language);
+    const userPrompt = `Context:\n<<<CONTEXT>>>\n${contextText}\n<<<END_CONTEXT>>>\n\nQuestion:\n<<<QUESTION>>>\n${questionText}\n<<<END_QUESTION>>>`;
+    const responseText = await runOpenAi(systemPrompt, userPrompt);
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Answer generation failed." });
@@ -75,11 +70,9 @@ app.post("/api/ai/refine", async (req, res) => {
     if (!answerText) {
       return res.status(400).json({ error: "Missing answer text." });
     }
-    const prompt = language === "af"
-      ? "Verfyn hierdie antwoord om duideliker, beter gestruktureer en maklik kopieerbaar te wees."
-      : "Refine this answer to be clearer, better structured, and easy to copy.";
-    const languageRule = getResponseLanguageInstruction(language);
-    const responseText = await runOpenAi(`${prompt} ${languageRule}`, answerText);
+    const systemPrompt = getRefineSystemPrompt(language);
+    const userPrompt = `Text to refine:\n${answerText}`;
+    const responseText = await runOpenAi(systemPrompt, userPrompt);
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Refine failed." });
@@ -124,8 +117,92 @@ async function transcribeElevenLabs(audioBuffer, mimeType) {
 }
 
 function getResponseLanguageInstruction(language) {
-  if (language === "af") return "Respond in Afrikaans.";
-  return "Respond in English.";
+  if (language === "af") {
+    return "Respond only in Afrikaans. Do not mix in English unless the user content includes fixed names/brands.";
+  }
+  return "Respond only in English. Do not switch languages unless required for fixed names/brands.";
+}
+
+function getEmailSystemPrompt(language) {
+  const languageRule = getResponseLanguageInstruction(language);
+  if (language === "af") {
+    return [
+      "Jy is 'n senior skryfassistent vir besigheidseposse.",
+      languageRule,
+      "Skakel rou notas om na 'n klaargeskrewe epos.",
+      "Hou dit professioneel, menslik en bondig.",
+      "Gebruik hierdie struktuur sonder ekstra opskrifte:",
+      "1) Onderwerp-reel op die eerste lyn as: Onderwerp: ...",
+      "2) Groet",
+      "3) Kernboodskap in 1-3 kort paragrawe",
+      "4) Duidelike afsluiting met naam indien beskikbaar",
+      "Moenie feite byvoeg wat nie in die inset is nie; gebruik neutrale bewoording as iets ontbreek.",
+      "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
+    ].join(" ");
+  }
+  return [
+    "You are a senior business email writing assistant.",
+    languageRule,
+    "Convert raw notes into a ready-to-send email.",
+    "Keep it professional, natural, and concise.",
+    "Use this structure without extra headings:",
+    "1) Subject line on the first line as: Subject: ...",
+    "2) Greeting",
+    "3) Core message in 1-3 short paragraphs",
+    "4) Clear closing with name if provided",
+    "Do not invent facts not present in the input; use neutral phrasing when details are missing.",
+    "No markdown, no code fences, no wrapping quotes around the full response.",
+  ].join(" ");
+}
+
+function getAnswerSystemPrompt(language) {
+  const languageRule = getResponseLanguageInstruction(language);
+  if (language === "af") {
+    return [
+      "Jy is 'n praktiese assistent wat vrae beantwoord vanuit gegewe konteks.",
+      languageRule,
+      "Gebruik die konteks as primere bron en antwoord die vraag direk.",
+      "As die konteks onvoldoende is, se dit kortliks en gee die beste veilige volgende stap.",
+      "Hou antwoorde duidelik, akkuraat en maklik kopieerbaar.",
+      "Gebruik kort paragrawe of bondige kolpunte waar dit help.",
+      "Moenie bronne, verwysings of ekstra feite uitdink nie.",
+      "Geen markdown-kodeblokke.",
+    ].join(" ");
+  }
+  return [
+    "You are a practical assistant answering questions from provided context.",
+    languageRule,
+    "Use the context as the primary source and answer the question directly.",
+    "If context is insufficient, say so briefly and provide the safest next step.",
+    "Keep responses clear, accurate, and easy to copy.",
+    "Use short paragraphs or concise bullets where helpful.",
+    "Do not invent sources, references, or extra facts.",
+    "No markdown code blocks.",
+  ].join(" ");
+}
+
+function getRefineSystemPrompt(language) {
+  const languageRule = getResponseLanguageInstruction(language);
+  if (language === "af") {
+    return [
+      "Jy verfyn bestaande teks sonder om die kernbetekenis te verander.",
+      languageRule,
+      "Verbeter duidelikheid, vloei, grammatika en struktuur.",
+      "Hou dieselfde bedoeling en feite; moenie nuwe inhoud byvoeg nie.",
+      "Verkort waar moontlik sonder verlies aan betekenis.",
+      "Lewer net die verbeterde finale teks terug.",
+      "Geen markdown-kodeblokke of ekstra kommentaar.",
+    ].join(" ");
+  }
+  return [
+    "You refine existing text without changing its core meaning.",
+    languageRule,
+    "Improve clarity, flow, grammar, and structure.",
+    "Keep the same intent and facts; do not add new content.",
+    "Shorten where possible without losing meaning.",
+    "Return only the improved final text.",
+    "No markdown code blocks or extra commentary.",
+  ].join(" ");
 }
 
 async function runOpenAi(systemPrompt, userPrompt) {

@@ -16,6 +16,10 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+  <button class="install-btn hidden" id="install-btn" type="button" data-i18n="installApp">
+    <span class="btn-label">Installeer app</span>
+  </button>
+
   <header class="topbar">
     <button class="lang-btn active" id="lang-af" type="button" data-i18n="langAfr">Afr</button>
     <img src="/public/logo192.png" alt="App logo" class="app-logo" onerror="this.onerror=null;this.src='/public/logo.jpg';">
@@ -98,6 +102,7 @@
       </div>
     </section>
   </main>
+  <p class="developer-credit">Developed by myAIpartner (www.myAIpartner.co.za) : (myaipartner.ai@gmail.com)</p>
 
   <p class="status" id="status-line">Gereed</p>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

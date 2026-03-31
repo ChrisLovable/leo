@@ -11,6 +11,7 @@ const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
 const langEnBtn = document.getElementById("lang-en");
+const installBtn = document.getElementById("install-btn");
 const writeEmailBtn = document.getElementById("write-email-btn");
 const answerBtn = document.getElementById("answer-btn");
 const refineBtn = document.getElementById("refine-btn");
@@ -29,10 +30,10 @@ const MESSAGES = {
     tabDictation: "Diktafoon",
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord 'n epos",
-    btnStart: "Begin gesels",
-    btnStop: "Klaar gepraat",
-    btnClear: "Vee uit",
-    btnCopy: "Kopieer",
+    btnStart: "Begin praat",
+    btnStop: "Stop praat",
+    btnClear: "Vee teks uit",
+    btnCopy: "Kopieer teks",
     modeMyWords: "Herskryf : My woorde",
     modeBestChoice: "Herskryf : Beste woordkeuse",
     btnWriteEmail: "Skryf epos",
@@ -42,6 +43,7 @@ const MESSAGES = {
     btnCopyAnswer: "Kopieer antwoord",
     btnWhatsapp: "Kopieer na WhatsApp",
     btnShareAppWhatsapp: "Deel app",
+    installApp: "Installeer app",
     dictationPlaceholder: "Praat of tik hier...",
     emailInputPlaceholder: "Dikteer of tik jou notas vir die epos...",
     emailOutputPlaceholder: "AI epos verskyn hier...",
@@ -73,6 +75,8 @@ const MESSAGES = {
     whatsappFallback: "WhatsApp nie beskikbaar nie, teks is gekopieer",
     appShareOpened: "App-skakel oop in WhatsApp",
     appShareCopied: "App-skakel gekopieer",
+    appInstalled: "App is geinstalleer",
+    installUnavailable: "Installeer tans nie beskikbaar nie",
   },
   en: {
     headerTitle: "Afrikaans Dictation",
@@ -82,10 +86,10 @@ const MESSAGES = {
     tabDictation: "Dictation",
     tabEmail: "Write an email",
     tabAnswer: "Reply to an email",
-    btnStart: "Start",
-    btnStop: "Stop",
-    btnClear: "Clear",
-    btnCopy: "Copy",
+    btnStart: "Start speaking",
+    btnStop: "Stop speaking",
+    btnClear: "Clear text",
+    btnCopy: "Copy text",
     modeMyWords: "Rewrite: My words",
     modeBestChoice: "Rewrite: Best wording",
     btnWriteEmail: "Write email",
@@ -95,6 +99,7 @@ const MESSAGES = {
     btnCopyAnswer: "Copy answer",
     btnWhatsapp: "Copy to WhatsApp",
     btnShareAppWhatsapp: "Share app",
+    installApp: "Install app",
     dictationPlaceholder: "Speak or type here...",
     emailInputPlaceholder: "Dictate or type your email notes here...",
     emailOutputPlaceholder: "AI email appears here...",
@@ -115,7 +120,7 @@ const MESSAGES = {
     refining: "Refining...",
     refinedDone: "Refine complete",
     micUnavailable: "Microphone is not available",
-    listening: "Listening...",
+    listening: "Busy listening",
     transcribing: "Transcribing...",
     noSpeechFound: "No speech found",
     textAdded: "Text added",
@@ -126,6 +131,8 @@ const MESSAGES = {
     whatsappFallback: "WhatsApp unavailable, text copied",
     appShareOpened: "App link opened in WhatsApp",
     appShareCopied: "App link copied",
+    appInstalled: "App installed",
+    installUnavailable: "Install is not available yet",
   },
 };
 
@@ -137,6 +144,7 @@ let audioChunks = [];
 let recording = false;
 let toastTimer = null;
 let activeStartButton = null;
+let deferredInstallPrompt = null;
 
 setup();
 
@@ -149,7 +157,62 @@ function setup() {
   setLanguage("af", false);
   setRecorderButtonState(false);
   updateClearButtonStates();
+  setupInstallFlow();
+  registerServiceWorker();
   setReady();
+}
+
+function setupInstallFlow() {
+  if (!installBtn) {
+    return;
+  }
+
+  installBtn.classList.add("hidden");
+  if (isStandaloneMode()) {
+    return;
+  }
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    installBtn.classList.remove("hidden");
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    installBtn.classList.add("hidden");
+    showToast(t("appInstalled"));
+  });
+
+  installBtn.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) {
+      showToast(t("installUnavailable"));
+      return;
+    }
+
+    deferredInstallPrompt.prompt();
+    try {
+      await deferredInstallPrompt.userChoice;
+    } finally {
+      deferredInstallPrompt = null;
+      installBtn.classList.add("hidden");
+    }
+  });
+}
+
+function isStandaloneMode() {
+  return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+
+async function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) {
+    return;
+  }
+  try {
+    await navigator.serviceWorker.register("/sw.js");
+  } catch (_error) {
+    // Keep the app functional even if service worker registration fails.
+  }
 }
 
 function bindTabs() {
@@ -179,8 +242,6 @@ function setLanguage(nextLanguage, showToastMessage = true) {
   if (!showToastMessage) {
     return;
   }
-  if (language === "af") showToast(t("selectedAfr"));
-  if (language === "en") showToast(t("selectedEng"));
 }
 
 function bindGenericButtons() {
@@ -291,6 +352,7 @@ async function startRecording(startBtn) {
   activeStartButton = startBtn || null;
   setRecorderButtonState(true);
   setBusy(t("listening"));
+  showToast(t("listening"));
 }
 
 function stopRecording() {
