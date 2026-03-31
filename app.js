@@ -173,9 +173,7 @@ function bindDebugToggle() {
   }
   debugToggleEl.addEventListener("click", () => {
     const hidden = debugLogEl.classList.toggle("hidden");
-    debugToggleEl.textContent = hidden ? "DEBUG" : "HIDE";
-    const preview = (debugLogEl.textContent || "No debug lines yet.").split("\n").slice(0, 6).join("\n");
-    window.alert(preview);
+    debugToggleEl.textContent = hidden ? "Debug" : "Hide";
   });
 }
 
