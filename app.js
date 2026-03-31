@@ -11,7 +11,6 @@ const statusEl = document.getElementById("status-line");
 const toastEl = document.getElementById("toast");
 const debugLogEl = document.getElementById("debug-log");
 const debugToggleEl = document.getElementById("debug-toggle");
-const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
 const langEnBtn = document.getElementById("lang-en");
@@ -36,6 +35,7 @@ const MESSAGES = {
     tabDictation: "Diktafoon",
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord 'n epos",
+    backToDictation: "Terug na Diktafoon",
     btnStart: "Gesels met Dikta-Tor",
     btnStartListening: "Dikta-Tor luister aandagtig......",
     btnStop: "Moeg gepraat",
@@ -226,14 +226,12 @@ async function registerServiceWorker() {
 }
 
 function bindTabs() {
-  tabButtons.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const tabKey = btn.dataset.tab;
-      tabButtons.forEach((b) => b.classList.toggle("active", b === btn));
-      tabPanels.forEach((panel) => {
-        panel.classList.toggle("active", panel.id === `tab-${tabKey}`);
-      });
-    });
+  switchPanel("diktafoon");
+}
+
+function switchPanel(tabKey) {
+  tabPanels.forEach((panel) => {
+    panel.classList.toggle("active", panel.id === `tab-${tabKey}`);
   });
 }
 
@@ -290,6 +288,18 @@ function bindGenericButtons() {
       }
       if (action === "share-app") {
         await shareAppOnWhatsapp();
+        return;
+      }
+      if (action === "open-email") {
+        switchPanel("epos");
+        return;
+      }
+      if (action === "open-answer") {
+        switchPanel("antwoord");
+        return;
+      }
+      if (action === "open-diktafoon") {
+        switchPanel("diktafoon");
       }
     });
   });

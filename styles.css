@@ -285,6 +285,10 @@ body {
   margin-bottom: 34px;
 }
 
+.nav-actions {
+  margin-bottom: 14px;
+}
+
 .btn {
   min-height: 46px;
   border-radius: 14px;

@@ -23,15 +23,13 @@
     <span class="btn-label">Installeer app</span>
   </button>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab-btn active" type="button" data-tab="diktafoon" data-i18n="tabDictation">Diktafoon</button>
-    <button class="tab-btn" type="button" data-tab="epos" data-i18n="tabEmail">Epos</button>
-    <button class="tab-btn" type="button" data-tab="antwoord" data-i18n="tabAnswer">Antwoord</button>
-  </nav>
-
   <main class="screen">
     <section class="tab-panel active" id="tab-diktafoon">
       <textarea id="diktafoon-text" class="input-box" placeholder="Praat of tik hier..." data-i18n-placeholder="dictationPlaceholder"></textarea>
+      <div class="btn-grid nav-actions">
+        <button class="btn" type="button" data-action="open-email" data-i18n="tabEmail">Skryf 'n epos</button>
+        <button class="btn" type="button" data-action="open-answer" data-i18n="tabAnswer">Antwoord 'n epos</button>
+      </div>
       <div class="btn-grid">
         <button class="btn primary" data-action="start" data-target="diktafoon-text" data-i18n="btnStart">Begin</button>
         <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>
@@ -56,6 +54,7 @@
     </section>
 
     <section class="tab-panel" id="tab-epos">
+      <button class="btn action-wide" type="button" data-action="open-diktafoon" data-i18n="backToDictation">Terug na Diktafoon</button>
       <textarea id="epos-text" class="input-box" placeholder="Dikteer of tik jou notas vir die epos..." data-i18n-placeholder="emailInputPlaceholder"></textarea>
       <div class="btn-grid">
         <button class="btn primary" data-action="start" data-target="epos-text" data-i18n="btnStart">Begin</button>
@@ -77,6 +76,7 @@
     </section>
 
     <section class="tab-panel" id="tab-antwoord">
+      <button class="btn action-wide" type="button" data-action="open-diktafoon" data-i18n="backToDictation">Terug na Diktafoon</button>
       <textarea id="antwoord-context" class="input-box" placeholder="Plak konteks / bron-teks hier..." data-i18n-placeholder="answerContextPlaceholder"></textarea>
       <textarea id="antwoord-vraag" class="input-box" placeholder="Praat of tik jou vraag hier..." data-i18n-placeholder="answerQuestionPlaceholder"></textarea>
       <div class="btn-grid">
