@@ -99,7 +99,7 @@ body {
 
 .app-logo.layer-en {
   opacity: 0;
-  transform: translate(5px, 5px);
+  transform: translate(5px, 3px);
 }
 
 .app-logo-stack.lang-en .layer-af {
