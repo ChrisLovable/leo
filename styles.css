@@ -73,12 +73,16 @@ body {
   margin: 0 auto;
   padding: 0 2px;
   overflow: visible;
+  position: relative;
+  z-index: 80;
+  margin-bottom: -22px;
 }
 
 .app-logo-stack {
   position: relative;
   width: min(39.6vw, 205px);
   height: min(46vw, 235px);
+  z-index: 85;
 }
 
 .app-logo {
@@ -332,7 +336,7 @@ body {
   background: rgba(10, 18, 13, 0.45);
   padding: 12px;
   position: relative;
-  z-index: 1;
+  z-index: 10;
 }
 
 .tab-panel {
