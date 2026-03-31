@@ -79,6 +79,7 @@ const MESSAGES = {
     appShareCopied: "App-skakel gekopieer",
     appInstalled: "App is geinstalleer",
     installUnavailable: "Installeer tans nie beskikbaar nie",
+    fallbackEnabled: "ElevenLabs geblokkeer. Gebruik nou tydelik foon spraakherkenning.",
   },
   en: {
     headerTitle: "Afrikaans Dictation",
@@ -135,6 +136,7 @@ const MESSAGES = {
     appShareCopied: "App link copied",
     appInstalled: "App installed",
     installUnavailable: "Install is not available yet",
+    fallbackEnabled: "ElevenLabs blocked. Using browser speech recognition temporarily.",
   },
 };
 
@@ -147,6 +149,8 @@ let recording = false;
 let toastTimer = null;
 let activeStartButton = null;
 let deferredInstallPrompt = null;
+let speechRecognition = null;
+let useBrowserSpeechFallback = false;
 
 setup();
 
@@ -374,6 +378,11 @@ async function startRecording(startBtn) {
     return;
   }
 
+  if (useBrowserSpeechFallback) {
+    startBrowserRecognition(startBtn);
+    return;
+  }
+
   const ready = await ensureRecorder();
   if (!ready) {
     debug("recorder init failed");
@@ -394,6 +403,10 @@ function stopRecording() {
   if (!recording) {
     return;
   }
+  if (useBrowserSpeechFallback && speechRecognition) {
+    speechRecognition.stop();
+    return;
+  }
   recording = false;
   setRecorderButtonState(false);
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
@@ -403,6 +416,60 @@ function stopRecording() {
     debug("recording stop fallback");
     setReady();
   }
+}
+
+function startBrowserRecognition(startBtn) {
+  const RecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!RecognitionClass) {
+    showToast(t("micUnavailable"));
+    return;
+  }
+
+  if (!speechRecognition) {
+    speechRecognition = new RecognitionClass();
+    speechRecognition.continuous = true;
+    speechRecognition.interimResults = false;
+
+    speechRecognition.onresult = (event) => {
+      let transcript = "";
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        if (event.results[i].isFinal) {
+          transcript += `${event.results[i][0].transcript} `;
+        }
+      }
+      const finalText = transcript.trim();
+      if (!finalText) {
+        return;
+      }
+      const current = readInputValue(activeInputId);
+      const spacer = current.trim() ? " " : "";
+      setInputValue(activeInputId, `${current}${spacer}${finalText}`.trim());
+      showToast(t("textAdded"));
+    };
+
+    speechRecognition.onerror = (event) => {
+      debug(`browser speech error: ${event?.error || "unknown"}`);
+      recording = false;
+      setRecorderButtonState(false);
+      setReady();
+    };
+
+    speechRecognition.onend = () => {
+      recording = false;
+      setRecorderButtonState(false);
+      setReady();
+    };
+  }
+
+  speechRecognition.lang = language === "af" ? "af-ZA" : "en-US";
+  activeInputId = startBtn?.dataset?.target || activeInputId;
+  activeStartButton = startBtn || null;
+  recording = true;
+  setRecorderButtonState(true);
+  setBusy(t("listening"));
+  showToast(t("listening"));
+  debug(`browser speech started on ${activeInputId}`);
+  speechRecognition.start();
 }
 
 async function ensureRecorder() {
@@ -451,6 +518,16 @@ async function appendTranscription(blob) {
     showToast(t("textAdded"));
   } catch (error) {
     debug(`transcribe failed: ${error?.message || "unknown error"}`);
+    const rawMessage = String(error?.message || "").toLowerCase();
+    if (
+      rawMessage.includes("unusual") ||
+      rawMessage.includes("free tier") ||
+      rawMessage.includes("abuse")
+    ) {
+      useBrowserSpeechFallback = true;
+      showToast(t("fallbackEnabled"));
+      debug("switched to browser speech fallback");
+    }
     showToast(error.message);
   }
 }
