@@ -13,6 +13,7 @@ const debugLogEl = document.getElementById("debug-log");
 const debugToggleEl = document.getElementById("debug-toggle");
 const viewSwitchEl = document.getElementById("view-switch");
 const viewSwitchThumbEl = document.getElementById("view-switch-thumb");
+const switchDisplayImageEl = document.getElementById("switch-display-image");
 const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 const langAfBtn = document.getElementById("lang-af");
 const langEnBtn = document.getElementById("lang-en");
@@ -238,6 +239,7 @@ function switchPanel(tabKey) {
   tabPanels.forEach((panel) => {
     panel.classList.toggle("active", panel.id === `tab-${tabKey}`);
   });
+  updateSwitchVisuals();
 }
 
 function bindViewSwitch() {
@@ -250,7 +252,7 @@ function bindViewSwitch() {
 
   const resetThumb = () => {
     viewSwitchThumbEl.classList.remove("dragging");
-    viewSwitchThumbEl.style.transform = "translateX(-50%)";
+    updateSwitchVisuals();
     deltaX = 0;
   };
 
@@ -298,6 +300,28 @@ function bindViewSwitch() {
     dragging = false;
     resetThumb();
   });
+
+  updateSwitchVisuals();
+}
+
+function updateSwitchVisuals() {
+  if (!viewSwitchThumbEl) {
+    return;
+  }
+  const thumbMap = {
+    diktafoon: "translateX(calc(-50% - 74px))",
+    epos: "translateX(-50%)",
+    antwoord: "translateX(calc(-50% + 74px))",
+  };
+  viewSwitchThumbEl.style.transform = thumbMap[currentPanelKey] || "translateX(-50%)";
+  if (switchDisplayImageEl) {
+    const imageMap = {
+      diktafoon: "/public/logo1.jpg",
+      epos: "/public/logo192.png",
+      antwoord: "/public/logo512.png",
+    };
+    switchDisplayImageEl.src = imageMap[currentPanelKey] || "/public/logo1.jpg";
+  }
 }
 
 function bindLanguage() {
