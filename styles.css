@@ -78,14 +78,14 @@ body {
 .app-logo-stack {
   position: relative;
   width: min(39.6vw, 205px);
-  height: min(39.6vw, 205px);
+  height: min(46vw, 235px);
 }
 
 .app-logo {
   position: absolute;
   inset: 0;
   border-radius: 10px;
-  object-fit: cover;
+  object-fit: contain;
   border: none;
   box-shadow: none;
   flex-shrink: 0;
