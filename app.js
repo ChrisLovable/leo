@@ -103,6 +103,9 @@ const MESSAGES = {
     appShareOpened: "App-skakel oop in WhatsApp",
     appShareCopied: "App-skakel gekopieer",
     feedbackSubmitted: "Dankie vir jou terugvoer!",
+    feedbackSaveFailed: "Terugvoer kon nie gestoor word nie",
+    feedbackSaving: "Stoor terugvoer...",
+    feedbackSelectPrompt: "Kies asseblief minstens een opsie",
     appInstalled: "Applikasie is geinstaller. 'n Ikoon sal nou deel wees van jou tuis-skerm",
     installUnavailable: "Installeer tans nie beskikbaar nie",
     fallbackEnabled: "ElevenLabs geblokkeer. Gebruik nou tydelik foon spraakherkenning.",
@@ -206,17 +209,67 @@ function renderAdminStats(stats) {
   if (!adminStatsList) {
     return;
   }
-  const lines = [
-    `Uptime: ${String(stats.uptimeMinutes ?? 0)} minute`,
-    `Unieke gebruikers (geskat): ${String(stats.uniqueUsersEstimate ?? 0)}`,
-    `Totale HTTP versoeke: ${String(stats.totalHttpRequests ?? 0)}`,
-    `API versoeke: ${String(stats.totalApiRequests ?? 0)}`,
-    `OpenAI versoeke: ${String(stats.openAiRequests ?? 0)}`,
-    `OpenAI tokens: ${String(stats.openAiTotalTokens ?? 0)}`,
-    `ElevenLabs STT versoeke: ${String(stats.elevenLabsRequests ?? 0)}`,
-    `ElevenLabs audio MB: ${String(stats.elevenLabsAudioMb ?? 0)}`,
-  ];
-  adminStatsList.innerHTML = lines.map((line) => `<li>${line}</li>`).join("");
+  const feedback = stats.feedback || {};
+  const ratingCounts = feedback.ratingCounts || {};
+  const problemCounts = feedback.problemCounts || {};
+  const comments = Array.isArray(feedback.comments) ? feedback.comments : [];
+
+  const q1Average = feedback.averageRating == null ? "Geen data" : `${feedback.averageRating} / 5`;
+  const q1Rows = ["1_1", "1_2", "1_3", "1_4", "1_5"];
+  const q2Rows = ["2_1", "2_2", "2_3", "2_4", "2_5"];
+  const maxQ1 = Math.max(1, ...q1Rows.map((key) => Number(ratingCounts[key] || 0)));
+  const maxQ2 = Math.max(1, ...q2Rows.map((key) => Number(problemCounts[key] || 0)));
+
+  const q1Bars = q1Rows
+    .map((key) => {
+      const count = Number(ratingCounts[key] || 0);
+      const width = Math.max(5, Math.round((count / maxQ1) * 100));
+      const scoreLabel = key.split("_")[1];
+      return `<div class="admin-bar-row"><span>${scoreLabel}/5</span><div class="admin-bar"><i style="width:${width}%"></i></div><strong>${count}</strong></div>`;
+    })
+    .join("");
+
+  const q2Bars = q2Rows
+    .map((key) => {
+      const count = Number(problemCounts[key] || 0);
+      const width = Math.max(5, Math.round((count / maxQ2) * 100));
+      return `<div class="admin-bar-row"><span>${key}</span><div class="admin-bar"><i style="width:${width}%"></i></div><strong>${count}</strong></div>`;
+    })
+    .join("");
+
+  const commentsHtml = comments.length
+    ? comments
+        .map((entry) => `<article class="admin-comment-card">${escapeHtml(entry.text || "")}</article>`)
+        .join("")
+    : `<article class="admin-comment-card">Geen kommentaar beskikbaar nie.</article>`;
+
+  adminStatsList.innerHTML = `
+    <section class="admin-section">
+      <h3>Vraag 1: Beoordeling</h3>
+      <div class="admin-average-card">
+        <span>Gemiddelde</span>
+        <strong>${q1Average}</strong>
+      </div>
+      <div class="admin-bars">${q1Bars}</div>
+    </section>
+    <section class="admin-section">
+      <h3>Vraag 2: Probleem kategorie</h3>
+      <div class="admin-bars">${q2Bars}</div>
+    </section>
+    <section class="admin-section">
+      <h3>Kommentaar</h3>
+      <div class="admin-comments">${commentsHtml}</div>
+    </section>
+  `;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function openAdminStatsModal() {
@@ -306,12 +359,55 @@ function closeFeedbackModal() {
   feedbackModal.setAttribute("aria-hidden", "true");
 }
 
-function submitFeedbackLocalOnly() {
-  const selected = document.querySelector('input[name="feedback-satisfaction"]:checked');
+async function submitFeedbackLocalOnly() {
+  const selectedRating = document.querySelector('input[name="feedback-rating"]:checked');
+  const selectedProblem = document.querySelector('input[name="feedback-problem"]:checked');
   const notes = String(feedbackTextEl?.value || "").trim();
-  debug(`feedback local submit: option=${selected?.value || "none"} chars=${notes.length}`);
-  showToast(t("feedbackSubmitted"));
-  closeFeedbackModal();
+  if (!selectedRating && !selectedProblem) {
+    showToast(t("feedbackSelectPrompt"));
+    return;
+  }
+  debug(
+    `feedback local submit: rating=${selectedRating?.value || "none"} problem=${selectedProblem?.value || "none"} chars=${notes.length}`,
+  );
+  try {
+    if (feedbackSubmitBtn) {
+      feedbackSubmitBtn.disabled = true;
+    }
+    setBusy(t("feedbackSaving"));
+    const response = await fetch("/api/feedback", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        ratingChoice: selectedRating?.value || null,
+        problemChoice: selectedProblem?.value || null,
+        notes,
+      }),
+    });
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      throw new Error(errorBody?.error || `feedback save failed (${response.status})`);
+    }
+    const checkedInputs = Array.from(document.querySelectorAll('input[name="feedback-rating"], input[name="feedback-problem"]'));
+    checkedInputs.forEach((input) => {
+      input.checked = false;
+    });
+    if (feedbackTextEl) {
+      feedbackTextEl.value = "";
+      feedbackTextEl.dispatchEvent(new Event("input"));
+    }
+    showToast(t("feedbackSubmitted"));
+    closeFeedbackModal();
+  } catch (error) {
+    showToast(`${t("feedbackSaveFailed")}: ${error?.message || "onbekend"}`);
+  } finally {
+    if (feedbackSubmitBtn) {
+      feedbackSubmitBtn.disabled = false;
+    }
+    setReady();
+  }
 }
 
 /** GA4 when GA_MEASUREMENT_ID is set on the server (see /api/config). No login; anonymous page metrics. */

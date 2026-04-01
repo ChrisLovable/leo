@@ -578,12 +578,93 @@ body {
 
 .admin-stats-list {
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
 }
 
-.admin-stats-list li {
-  margin: 0 0 8px;
-  line-height: 1.5;
+.admin-section {
+  margin-bottom: 14px;
+  padding: 10px;
+  border: 1px solid #2d6a2d;
+  border-radius: 10px;
+  background: rgba(11, 28, 12, 0.7);
+}
+
+.admin-section h3 {
+  margin: 0 0 10px;
+  font-size: 0.92rem;
+  color: #e9fff3;
+}
+
+.admin-average-card {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #2d6a2d;
+  background: rgba(21, 54, 25, 0.65);
+}
+
+.admin-average-card span {
+  font-size: 0.82rem;
+  color: #d2e8d8;
+}
+
+.admin-average-card strong {
+  font-size: 1.02rem;
+  color: #ffffff;
+}
+
+.admin-bars {
+  display: grid;
+  gap: 8px;
+}
+
+.admin-bar-row {
+  display: grid;
+  grid-template-columns: 44px 1fr 26px;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.8rem;
+  color: #d2e8d8;
+}
+
+.admin-bar-row strong {
+  text-align: right;
+  color: #ffffff;
+}
+
+.admin-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(19, 41, 22, 0.9);
+  border: 1px solid #1f5e2f;
+  overflow: hidden;
+}
+
+.admin-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3d8c3d 0%, #66b866 100%);
+}
+
+.admin-comments {
+  display: grid;
+  gap: 8px;
+}
+
+.admin-comment-card {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #2d6a2d;
+  background: rgba(21, 54, 25, 0.55);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: #e9fff3;
+  white-space: pre-wrap;
 }
 
 .feedback-panel {
@@ -607,9 +688,10 @@ body {
 
 .feedback-options {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 0;
+  align-items: start;
 }
 
 .feedback-option {
@@ -617,13 +699,14 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 10px;
+  width: 100%;
 }
 
 .feedback-option img {
   width: 100%;
-  max-width: 320px;
+  max-width: none;
   aspect-ratio: 1 / 1;
-  object-fit: contain;
+  object-fit: fill;
   border-radius: 10px;
   border: 1px solid #2d6a2d;
   background: #0a1a0a;
@@ -771,6 +854,12 @@ body {
 .btn.action-wide {
   width: 100%;
   margin-bottom: var(--btn-section-spacer);
+}
+
+.feedback-main-btn {
+  width: calc((100% - var(--btn-stack-gap-x)) / 2);
+  margin: 0 auto var(--btn-section-spacer);
+  display: block;
 }
 
 .wa-logo {

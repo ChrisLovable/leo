@@ -65,7 +65,7 @@
           <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Deel app</span>
         </button>
       </div>
-      <button class="btn action-wide" type="button" data-action="feedback" data-i18n="btnFeedback">Evalueer Dikta-Tor</button>
+      <button class="btn feedback-main-btn" type="button" data-action="feedback" data-i18n="btnFeedback">Evalueer Dikta-Tor</button>
       <p class="first-screen-note" data-i18n="appTitle">Dikta-Tor: Ons taal. Ons tor. Hy sit jou tor weer terug!</p>
     </section>
 
@@ -152,7 +152,7 @@
     <div class="info-modal-panel admin-stats-panel">
       <h2 id="admin-stats-title" class="info-modal-title" tabindex="-1">Dikta-Tor sleutel statistiek</h2>
       <div class="info-modal-body">
-        <ul id="admin-stats-list" class="admin-stats-list"></ul>
+        <div id="admin-stats-list" class="admin-stats-list"></div>
       </div>
       <button type="button" class="info-modal-close btn" id="admin-stats-close">Maak toe</button>
     </div>
@@ -164,27 +164,52 @@
       <h2 id="feedback-title" class="info-modal-title" tabindex="-1">Evalueer Dikta-Tor</h2>
       <div class="info-modal-body">
         <div class="feedback-subcontainer">
+          <p class="feedback-question">Hoe sal jy Dikta-Tor beoordeel?</p>
+          <div class="feedback-options" role="radiogroup" aria-label="Beoordeling keuse">
+            <label class="feedback-option">
+              <img src="/public/1_1.jpg" alt="Beoordeling opsie 1" loading="lazy">
+              <input type="radio" name="feedback-rating" value="1_1">
+            </label>
+            <label class="feedback-option">
+              <img src="/public/1_2.jpg" alt="Beoordeling opsie 2" loading="lazy">
+              <input type="radio" name="feedback-rating" value="1_2">
+            </label>
+            <label class="feedback-option">
+              <img src="/public/1_3.jpg" alt="Beoordeling opsie 3" loading="lazy">
+              <input type="radio" name="feedback-rating" value="1_3">
+            </label>
+            <label class="feedback-option">
+              <img src="/public/1_4.jpg" alt="Beoordeling opsie 4" loading="lazy">
+              <input type="radio" name="feedback-rating" value="1_4">
+            </label>
+            <label class="feedback-option">
+              <img src="/public/1_5.jpg" alt="Beoordeling opsie 5" loading="lazy">
+              <input type="radio" name="feedback-rating" value="1_5">
+            </label>
+          </div>
+        </div>
+        <div class="feedback-subcontainer">
           <p class="feedback-question">Wat was die probleem</p>
           <div class="feedback-options" role="radiogroup" aria-label="Probleem keuse">
             <label class="feedback-option">
               <img src="/public/2_1.jpg" alt="Tevredenheid opsie 1" loading="lazy">
-              <input type="radio" name="feedback-satisfaction" value="2_1">
+              <input type="radio" name="feedback-problem" value="2_1">
             </label>
             <label class="feedback-option">
               <img src="/public/2_2.jpg" alt="Tevredenheid opsie 2" loading="lazy">
-              <input type="radio" name="feedback-satisfaction" value="2_2">
+              <input type="radio" name="feedback-problem" value="2_2">
             </label>
             <label class="feedback-option">
               <img src="/public/2_3.jpg" alt="Tevredenheid opsie 3" loading="lazy">
-              <input type="radio" name="feedback-satisfaction" value="2_3">
+              <input type="radio" name="feedback-problem" value="2_3">
             </label>
             <label class="feedback-option">
               <img src="/public/2_4.jpg" alt="Tevredenheid opsie 4" loading="lazy">
-              <input type="radio" name="feedback-satisfaction" value="2_4">
+              <input type="radio" name="feedback-problem" value="2_4">
             </label>
             <label class="feedback-option">
               <img src="/public/2_5.jpg" alt="Tevredenheid opsie 5" loading="lazy">
-              <input type="radio" name="feedback-satisfaction" value="2_5">
+              <input type="radio" name="feedback-problem" value="2_5">
             </label>
           </div>
         </div>
@@ -192,8 +217,8 @@
         <textarea id="feedback-text" class="input-box feedback-text" placeholder="Skryf jou terugvoer hier..."></textarea>
       </div>
       <div class="btn-grid feedback-actions">
-        <button type="button" class="btn" id="feedback-submit">Submit</button>
-        <button type="button" class="btn" id="feedback-back">Back</button>
+        <button type="button" class="btn" id="feedback-submit">Stuur</button>
+        <button type="button" class="btn" id="feedback-back">Terug</button>
       </div>
     </div>
   </div>

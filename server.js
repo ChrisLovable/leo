@@ -12,6 +12,8 @@ const port = process.env.PORT || 3000;
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
 const OPENAI_MODEL_FALLBACKS = [OPENAI_MODEL, "gpt-4o-mini", "gpt-4.1-mini"];
 const ADMIN_STATS_PASSWORD = process.env.ADMIN_STATS_PASSWORD || "11274";
+const SUPABASE_URL = process.env.SUPABASE_URL || "";
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const bootedAtMs = Date.now();
 const usageStats = {
   totalHttpRequests: 0,
@@ -55,12 +57,13 @@ app.get("/api/config", (_req, res) => {
   });
 });
 
-app.get("/api/admin/stats", (req, res) => {
+app.get("/api/admin/stats", async (req, res) => {
   const suppliedPassword = String(req.query.password || "");
   if (suppliedPassword !== ADMIN_STATS_PASSWORD) {
     return res.status(401).json({ error: "Unauthorized" });
   }
   const uptimeMinutes = Math.max(1, Math.floor((Date.now() - bootedAtMs) / 60000));
+  const feedback = await loadSupabaseFeedbackAnalytics();
   return res.json({
     uptimeMinutes,
     uniqueUsersEstimate: usageStats.uniqueVisitors.size,
@@ -70,7 +73,49 @@ app.get("/api/admin/stats", (req, res) => {
     openAiTotalTokens: usageStats.openAiTokens,
     elevenLabsRequests: usageStats.elevenLabsRequests,
     elevenLabsAudioMb: Number((usageStats.elevenLabsAudioBytes / (1024 * 1024)).toFixed(2)),
+    feedback,
   });
+});
+
+app.post("/api/feedback", async (req, res) => {
+  try {
+    const { ratingChoice = null, problemChoice = null, notes = "" } = req.body || {};
+    const hasSelection = Boolean(String(ratingChoice || "").trim() || String(problemChoice || "").trim());
+    if (!hasSelection) {
+      return res.status(400).json({ error: "Missing feedback selection." });
+    }
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      return res.status(500).json({ error: "Supabase is not configured." });
+    }
+
+    const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/feedback_entries`;
+    const payload = {
+      rating_choice: ratingChoice || null,
+      problem_choice: problemChoice || null,
+      notes: String(notes || "").trim() || null,
+      locale: req.header("accept-language") || null,
+      user_agent: req.header("user-agent") || null,
+      client_ts: new Date().toISOString(),
+    };
+
+    const insertResponse = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!insertResponse.ok) {
+      const raw = await insertResponse.text();
+      return res.status(500).json({ error: `Supabase insert failed: ${raw}` });
+    }
+    return res.json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "Feedback save failed." });
+  }
 });
 
 app.post("/api/transcribe", async (req, res) => {
@@ -380,5 +425,68 @@ async function runOpenAi(systemPrompt, userPrompt) {
   }
 
   throw new Error(`OpenAI error: ${lastError}`);
+}
+
+async function loadSupabaseFeedbackAnalytics() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    return {
+      enabled: false,
+      reason: "Supabase env vars ontbreek",
+    };
+  }
+  try {
+    const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/feedback_entries?select=rating_choice,problem_choice,notes,created_at&order=created_at.desc&limit=500`;
+    const response = await fetch(endpoint, {
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      },
+    });
+    if (!response.ok) {
+      const raw = await response.text();
+      return { enabled: false, reason: `Supabase fout: ${response.status} ${raw}` };
+    }
+    const rows = await response.json();
+    const ratingCounts = { "1_1": 0, "1_2": 0, "1_3": 0, "1_4": 0, "1_5": 0 };
+    const problemCounts = { "2_1": 0, "2_2": 0, "2_3": 0, "2_4": 0, "2_5": 0 };
+    let ratingTotal = 0;
+    let ratingN = 0;
+    const comments = [];
+
+    rows.forEach((row) => {
+      const rating = String(row?.rating_choice || "");
+      const problem = String(row?.problem_choice || "");
+      const notes = String(row?.notes || "").trim();
+      if (Object.prototype.hasOwnProperty.call(ratingCounts, rating)) {
+        ratingCounts[rating] += 1;
+        const parts = rating.split("_");
+        const numeric = Number(parts[1] || 0);
+        if (numeric >= 1 && numeric <= 5) {
+          ratingTotal += numeric;
+          ratingN += 1;
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(problemCounts, problem)) {
+        problemCounts[problem] += 1;
+      }
+      if (notes) {
+        comments.push({
+          text: notes,
+          createdAt: row?.created_at || null,
+        });
+      }
+    });
+
+    return {
+      enabled: true,
+      totalResponses: rows.length,
+      averageRating: ratingN ? Number((ratingTotal / ratingN).toFixed(2)) : null,
+      ratingCounts,
+      problemCounts,
+      comments: comments.slice(0, 8),
+    };
+  } catch (error) {
+    return { enabled: false, reason: error.message || "Onbekende Supabase fout" };
+  }
 }
 
