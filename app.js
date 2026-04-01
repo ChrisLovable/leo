@@ -30,6 +30,11 @@ const i18nPlaceholderEls = Array.from(document.querySelectorAll("[data-i18n-plac
 const startButtons = Array.from(document.querySelectorAll('[data-action="start"]'));
 const stopButtons = Array.from(document.querySelectorAll('[data-action="stop"]'));
 const clearButtons = Array.from(document.querySelectorAll('[data-action="clear"]'));
+const appInfoBtn = document.getElementById("app-info-btn");
+const appInfoModal = document.getElementById("app-info-modal");
+const appInfoBackdrop = document.getElementById("app-info-backdrop");
+const appInfoClose = document.getElementById("app-info-close");
+const appInfoTitle = document.getElementById("app-info-title");
 
 const MESSAGES = {
   af: {
@@ -46,8 +51,8 @@ const MESSAGES = {
     btnStop: "Moeg gepraat",
     btnClear: "Vee teks uit",
     btnCopy: "Kopieer teks",
-    modeMyWords: "Herskryf in my woorde",
-    modeBestChoice: "Herskryf in Dikta-Tor woorde",
+    modeMyWords: "Herskryf in\nmy woorde",
+    modeBestChoice: "Herskryf in\nDikta-Tor woorde",
     btnWriteEmail: "Vra Dikta-Tor om epos te skryf.",
     btnCopyEmail: "Kopieer epos",
     btnAnswer: "Vra Dikta-Tor om te antwoord.",
@@ -56,7 +61,7 @@ const MESSAGES = {
     btnWhatsapp: "Kopieer na WhatsApp",
     btnShareAppWhatsapp: "Deel Dikta-Tor",
     installApp: "Installeer Dikta-Tor",
-    dictationPlaceholder: "Tik of praat jou hart uit teenoor Dikta-Tor, jou Afrikaanse diktafoon",
+    dictationPlaceholder: "Tik of praat jou hart uit...",
     emailInputPlaceholder: "Dikteer of tik jou notas vir die epos...",
     emailOutputPlaceholder: "AI epos verskyn hier...",
     answerContextPlaceholder: "Plak konteks / bron-teks hier...",
@@ -65,7 +70,7 @@ const MESSAGES = {
     ready: "Gereed",
     selectedAfr: "Afrikaans gekies",
     selectedEng: "Engels gekies",
-    cleared: "Skoon",
+    cleared: "Uitgevee !",
     addTextFirst: "Voeg eers teks by",
     writingEmail: "Skryf epos...",
     emailReady: "Epos gereed",
@@ -114,6 +119,8 @@ let deferredInstallPrompt = null;
 let speechRecognition = null;
 let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
 let recordingStartedAtMs = 0;
+/** 0 = Afrikaans logo, 1 = English — drives crossfade + slide */
+let logoBlend = 0;
 
 setup();
 
@@ -135,6 +142,7 @@ function setup() {
   probeHealth();
   probeMicPermission();
   bindDebugToggle();
+  bindInfoModal();
   setReady();
 }
 
@@ -145,6 +153,40 @@ function bindDebugToggle() {
   debugToggleEl.addEventListener("click", () => {
     const hidden = debugLogEl.classList.toggle("hidden");
     debugToggleEl.textContent = hidden ? "Debug" : "Hide";
+  });
+}
+
+function bindInfoModal() {
+  if (!appInfoModal || !appInfoBtn) {
+    return;
+  }
+  function openModal() {
+    appInfoModal.classList.remove("hidden");
+    appInfoModal.setAttribute("aria-hidden", "false");
+    const panel = appInfoModal.querySelector(".info-modal-panel");
+    if (panel) {
+      panel.scrollTop = 0;
+      requestAnimationFrame(() => {
+        panel.scrollTop = 0;
+      });
+    }
+    appInfoTitle?.focus();
+  }
+  function closeModal() {
+    appInfoModal.classList.add("hidden");
+    appInfoModal.setAttribute("aria-hidden", "true");
+    appInfoBtn.focus();
+  }
+  appInfoBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openModal();
+  });
+  appInfoClose?.addEventListener("click", closeModal);
+  appInfoBackdrop?.addEventListener("click", closeModal);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !appInfoModal.classList.contains("hidden")) {
+      closeModal();
+    }
   });
 }
 
@@ -181,27 +223,47 @@ function setupInstallFlow() {
     return;
   }
 
+  const INSTALL_BANNER_KEY = "installBannerDismissed";
+  let showInstallTimer = null;
+
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredInstallPrompt = event;
-    installBtn.classList.remove("hidden");
+    if (sessionStorage.getItem(INSTALL_BANNER_KEY) === "1") {
+      return;
+    }
+    clearTimeout(showInstallTimer);
+    /* Defer so it does not pop over the language control on load; beforeinstallprompt can fire twice. */
+    showInstallTimer = setTimeout(() => {
+      if (sessionStorage.getItem(INSTALL_BANNER_KEY) === "1") {
+        return;
+      }
+      installBtn.classList.remove("hidden");
+    }, 12000);
   });
 
   window.addEventListener("appinstalled", () => {
     deferredInstallPrompt = null;
     installBtn.classList.add("hidden");
+    sessionStorage.removeItem(INSTALL_BANNER_KEY);
     showToast(t("appInstalled"));
   });
 
   installBtn.addEventListener("click", async () => {
     if (!deferredInstallPrompt) {
+      sessionStorage.setItem(INSTALL_BANNER_KEY, "1");
+      installBtn.classList.add("hidden");
       showToast(t("installUnavailable"));
       return;
     }
 
-    deferredInstallPrompt.prompt();
     try {
-      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      sessionStorage.setItem(INSTALL_BANNER_KEY, "1");
+      if (choice?.outcome === "accepted") {
+        sessionStorage.removeItem(INSTALL_BANNER_KEY);
+      }
     } finally {
       deferredInstallPrompt = null;
       installBtn.classList.add("hidden");
@@ -245,15 +307,78 @@ function bindLanguageToggle() {
   if (!languageToggleEl || langOptionEls.length === 0) {
     return;
   }
-  langOptionEls.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.dataset.lang;
-      if (next === "af" || next === "en") {
-        setLanguage(next, false);
-      }
-    });
+
+  function blendFromClientX(clientX) {
+    const r = languageToggleEl.getBoundingClientRect();
+    if (r.width <= 0) {
+      return logoBlend;
+    }
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+  }
+
+  function applyBlendFromClientX(clientX) {
+    setLogoBlend(blendFromClientX(clientX));
+  }
+
+  let sliderPointerId = null;
+
+  languageToggleEl.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) {
+      return;
+    }
+    sliderPointerId = e.pointerId;
+    languageToggleEl.classList.add("is-dragging");
+    try {
+      languageToggleEl.setPointerCapture(e.pointerId);
+    } catch (_err) {
+      /* ignore */
+    }
+    applyBlendFromClientX(e.clientX);
   });
+
+  languageToggleEl.addEventListener("pointermove", (e) => {
+    if (sliderPointerId !== e.pointerId) {
+      return;
+    }
+    applyBlendFromClientX(e.clientX);
+  });
+
+  languageToggleEl.addEventListener("pointerup", (e) => {
+    if (sliderPointerId !== e.pointerId) {
+      return;
+    }
+    sliderPointerId = null;
+    languageToggleEl.classList.remove("is-dragging");
+    try {
+      languageToggleEl.releasePointerCapture(e.pointerId);
+    } catch (_err) {
+      /* ignore */
+    }
+    applyBlendFromClientX(e.clientX);
+    const next = logoBlend < 0.5 ? "af" : "en";
+    setLanguage(next, false);
+  });
+
+  languageToggleEl.addEventListener("pointercancel", () => {
+    sliderPointerId = null;
+    languageToggleEl.classList.remove("is-dragging");
+    setLanguage(logoBlend < 0.5 ? "af" : "en", false);
+  });
+
   updateLanguageToggleVisuals();
+}
+
+function syncLangButtonsToBlend(blend) {
+  if (langOptionEls.length === 0) {
+    return;
+  }
+  langOptionEls.forEach((btn) => {
+    const isAf = btn.dataset.lang === "af";
+    const on = isAf ? blend < 0.5 : blend >= 0.5;
+    btn.classList.toggle("active", on);
+    btn.classList.toggle("inactive", !on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
 }
 
 function setLogoBlend(value) {
@@ -261,8 +386,17 @@ function setLogoBlend(value) {
     return;
   }
   const blend = Math.max(0, Math.min(1, value));
+  logoBlend = blend;
+  if (languageToggleEl) {
+    languageToggleEl.style.setProperty("--blend", String(blend));
+  }
+  const slidePx = 14;
+  const vertNudge = 4;
   appLogoAfEl.style.opacity = String(1 - blend);
   appLogoEnEl.style.opacity = String(blend);
+  appLogoAfEl.style.transform = `translate(${-blend * slidePx}px, ${blend * vertNudge}px)`;
+  appLogoEnEl.style.transform = `translate(${(1 - blend) * slidePx}px, ${(1 - blend) * vertNudge}px)`;
+  syncLangButtonsToBlend(blend);
 }
 
 function updateLanguageToggleVisuals() {
@@ -270,13 +404,6 @@ function updateLanguageToggleVisuals() {
   if (appLogoStackEl) {
     appLogoStackEl.classList.toggle("lang-en", language === "en");
   }
-  langOptionEls.forEach((btn) => {
-    const isAf = btn.dataset.lang === "af";
-    const on = (isAf && language === "af") || (!isAf && language === "en");
-    btn.classList.toggle("active", on);
-    btn.classList.toggle("inactive", !on);
-    btn.setAttribute("aria-pressed", on ? "true" : "false");
-  });
 }
 
 function bindLanguage() {
@@ -721,7 +848,7 @@ function autoGrowAll() {
   textareas.forEach((area) => {
     const grow = () => {
       area.style.height = "auto";
-      area.style.height = `${Math.max(area.scrollHeight, 140)}px`;
+      area.style.height = `${Math.max(area.scrollHeight, 96)}px`;
       updateClearButtonStates();
     };
     area.addEventListener("input", grow);

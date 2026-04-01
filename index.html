@@ -12,7 +12,7 @@
   <link rel="manifest" href="/public/manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Playfair+Display:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Libre+Baskerville:ital@0;1&family=Playfair+Display:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -23,10 +23,14 @@
           <img id="app-logo-af" src="/public/logo1ebg.png" alt="App logo Afrikaans" class="app-logo layer-af" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
           <img id="app-logo-en" src="/public/logo1abg.png" alt="App logo English" class="app-logo layer-en" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
         </div>
-        <textarea id="diktafoon-text" class="input-box" placeholder="Praat of tik hier..." data-i18n-placeholder="dictationPlaceholder"></textarea>
+        <div class="hero-input-wrap">
+          <textarea id="diktafoon-text" class="input-box" placeholder="Tik of praat jou hart uit..." data-i18n-placeholder="dictationPlaceholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>
+          <button type="button" class="info-ball-btn" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">i</button>
+        </div>
         <div class="language-toggle" id="language-toggle" role="group" aria-label="Taal">
+          <span class="lang-slider-thumb" id="lang-slider-thumb" aria-hidden="true"></span>
           <button type="button" class="lang-option lang-af active" data-lang="af" aria-pressed="true">
-            Afrikaans!
+            Afrikaans !
           </button>
           <button type="button" class="lang-option lang-en inactive" data-lang="en" aria-pressed="false">
             English
@@ -41,8 +45,8 @@
         <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>
       </div>
       <div class="btn-grid">
-        <button class="btn" type="button" data-i18n="modeMyWords">Herskryf : My woorde</button>
-        <button class="btn" type="button" data-i18n="modeBestChoice">Herskryf : Beste woordkeuse</button>
+        <button class="btn" type="button" data-i18n="modeMyWords">Herskryf in<br />my woorde</button>
+        <button class="btn" type="button" data-i18n="modeBestChoice">Herskryf in<br />Dikta-Tor woorde</button>
       </div>
       <div class="btn-grid nav-actions">
         <button class="btn" type="button" data-action="open-email" data-i18n="tabEmail">Skryf 'n epos</button>
@@ -111,7 +115,11 @@
       </div>
     </section>
   </main>
-  <p class="developer-credit">Ontwikkel deur myAIpartner (www.myAIpartner.co.za) : (myaipartner.ai@gmail.com)</p>
+  <p class="developer-credit">
+    Ontwikkel deur myAIpartner<br />
+    www.myAIpartner.co.za<br />
+    myaipartner.ai@gmail.com
+  </p>
 
   <p class="status" id="status-line">Gereed</p>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -123,6 +131,26 @@
     Debug
   </button>
   <div class="debug-log hidden" id="debug-log" aria-live="polite"></div>
+
+  <div id="app-info-modal" class="info-modal hidden" role="dialog" aria-modal="true" aria-labelledby="app-info-title" aria-hidden="true">
+    <div class="info-modal-backdrop" id="app-info-backdrop" tabindex="-1"></div>
+    <div class="info-modal-panel">
+      <h2 id="app-info-title" class="info-modal-title" tabindex="-1">Hallo daar!</h2>
+      <div class="info-modal-body">
+        <p>Dikta-Tor is jou eie Afrikaanse diktafoon. Dit is ontwerp om jou te help om kommunikasie beter, vinniger en makliker te maak. Ek het probeer om dit so eenvoudig moontlik te hou, maar hier is hoe jy dit kan gebruik.</p>
+        <p>Daar is basies vier funksies.</p>
+        <p>Eerstens kan jy eenvoudig praat, en jou woorde sal in teks omgesit word. In hierdie vorm sal daar nie noodwendig punktuasie of netjiese sinskonstruksie wees nie. Van daar af het jy twee keuses: jy kan vra dat jou eie woorde netjies gekorrigeer word met die regte punte, kommas en sinsbou, of jy kan vir Dikta-Tor vra om die konteks van wat jy probeer sê te verstaan en dit dan netjies te herskryf.</p>
+        <p>Tweedens kan jy ’n e-pos of brief opstel. Hier dikteer jy eenvoudig jou boodskap, en Dikta-Tor verstaan die konteks en herskryf dit in ’n netjiese, duidelike vorm.</p>
+        <p>Derdens kan jy ’n e-pos of brief in Engels of Afrikaans inplak, en Dikta-Tor sal vir jou help om ’n antwoord daarop te skryf.</p>
+        <p>Vierdens kan jy dit ook as ’n vertaler gebruik. Plak of dikteer in die boonste teksblok wat jy wil vertaal, en vra vir Dikta-Tor om dit te vertaal of in ander woorde te stel.</p>
+        <p>So daar het jy dit — dood eenvoudig.</p>
+        <p>Ek het hierdie applikasie geskryf om my mede-Afrikaanse sprekers te help om beter te kommunikeer en beter te skryf — nie net in Engels nie, maar ook in Afrikaans. As ons mekaar nie help nie, gaan niemand ons help nie.</p>
+        <p>Ek kry niks hieruit nie. Inteendeel — al wat ek vra, is dat jy dit asseblief met jou vriende en familie deel.</p>
+        <p>My besigheid, myAIpartner, se besonderhede verskyn op die program, so daar is geen foefies of verskuilde agendas nie — net ’n opregte poging om iets nuttigs vir Afrikaanssprekendes te bou.</p>
+      </div>
+      <button type="button" class="info-modal-close btn" id="app-info-close">Gaan terug</button>
+    </div>
+  </div>
 
   <script type="module" src="./app.js"></script>
 </body>

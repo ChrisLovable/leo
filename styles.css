@@ -19,6 +19,12 @@
   --app-safe-left: env(safe-area-inset-left, 0px);
   --app-pad-x: 10px;
   --app-pad-y: 12px;
+  /* Even spacing between button rows and between button blocks */
+  --btn-stack-gap-y: 22px;
+  --btn-stack-gap-x: 18px;
+  --btn-section-spacer: 24px;
+  /* Single height for .btn, install, and two-line rows */
+  --btn-min-height: 54px;
 }
 
 *,
@@ -60,7 +66,7 @@ body {
   position: relative;
   z-index: 20;
   width: 100%;
-  min-height: 46px;
+  min-height: var(--btn-min-height);
   padding: 10px 14px;
   border-radius: 14px;
   border: 1px solid #1a3f1a;
@@ -78,7 +84,7 @@ body {
     inset 0 -3px 0 rgba(0, 0, 0, 0.24),
     0 6px 0 #0a4a31,
     0 10px 16px rgba(0, 0, 0, 0.45);
-  margin: 0 0 14px;
+  margin: 0 0 var(--btn-section-spacer);
 }
 
 .install-btn:active {
@@ -112,6 +118,8 @@ body {
   overflow: hidden;
   border-radius: 10px;
   isolation: isolate;
+  /* Let taps/long-press reach the textarea drawn underneath the overlap */
+  pointer-events: none;
 }
 
 .mascot-image .app-logo {
@@ -126,33 +134,32 @@ body {
   object-position: center center;
   border: none;
   box-shadow: none;
-  transition: opacity 0.22s ease;
+  /* Opacity + position driven by JS (setLogoBlend); keep smooth slide + fade */
+  transition: opacity 0.38s ease, transform 0.38s ease;
+  will-change: opacity, transform;
 }
 
+/* Initial frame before JS — overridden by setLogoBlend */
 .app-logo.layer-af {
   opacity: 1;
+  transform: translate(0, 0);
 }
 
 .app-logo.layer-en {
   opacity: 0;
-  transform: translateY(5px);
-}
-
-.app-logo-stack.lang-en .layer-af {
-  opacity: 0;
-}
-
-.app-logo-stack.lang-en .layer-en {
-  opacity: 1;
+  transform: translate(12px, 4px);
 }
 
 .language-toggle {
+  --blend: 0;
   display: flex;
   align-items: center;
   width: calc(100% - 32px);
   margin: 8px 16px 20px 16px;
   position: relative;
   z-index: 40;
+  touch-action: none;
+  user-select: none;
   background: rgba(26, 46, 26, 0.28);
   border: 1px solid rgba(45, 106, 45, 0.38);
   border-radius: 25px;
@@ -164,6 +171,29 @@ body {
   isolation: isolate;
 }
 
+/* Sliding green pill — position follows --blend (0 = Afrikaans, 1 = English) */
+.lang-slider-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / 2);
+  border-radius: 20px;
+  background: rgba(45, 106, 45, 0.72);
+  box-shadow:
+    inset 2px 2px 4px rgba(26, 63, 26, 0.85),
+    inset -1px -1px 3px rgba(61, 140, 61, 0.45);
+  transform: translateX(calc(var(--blend, 0) * 100%));
+  transition: transform 0.2s ease;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+}
+
+.language-toggle.is-dragging .lang-slider-thumb {
+  transition: none;
+}
+
 .lang-option {
   flex: 1;
   text-align: center;
@@ -172,12 +202,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
+  font-weight: 400;
   cursor: pointer;
   position: relative;
   z-index: 1;
   touch-action: manipulation;
-  transition: all 0.2s;
+  transition: color 0.15s ease, opacity 0.15s ease;
   border: none;
   margin: 0;
   padding: 0 6px;
@@ -200,20 +230,15 @@ body {
 }
 
 .lang-option.active {
-  background: rgba(45, 106, 45, 0.72);
-  box-shadow:
-    inset 2px 2px 4px rgba(26, 63, 26, 0.85),
-    inset -1px -1px 3px rgba(61, 140, 61, 0.45);
   color: #ffffff;
 }
 
 .lang-option.inactive {
-  background: transparent;
-  color: #666666;
+  color: rgba(180, 190, 180, 0.75);
 }
 
 .first-screen-note {
-  margin: 4px 0 0;
+  margin: var(--btn-section-spacer) 0 0;
   color: var(--text-dim);
   font-size: 0.95rem;
   line-height: 1.4;
@@ -386,29 +411,153 @@ body {
   background: #0a1a0a;
   color: #ffffff;
   font-family: var(--font-af);
-  padding: 14px;
-  font-size: calc(0.82rem + 5px);
-  line-height: 1.62;
-  letter-spacing: 0.03em;
+  padding: 10px 12px;
+  font-size: 18px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
   margin-bottom: 10px;
+  font-weight: 400;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
   box-shadow:
     inset 3px 3px 8px rgba(0, 0, 0, 0.8),
     inset -1px -1px 3px rgba(255, 255, 255, 0.03);
+}
+
+.hero-input-wrap {
+  position: relative;
+  width: 100%;
+  z-index: 1;
 }
 
 .hero-section .input-box {
   width: 100%;
   position: relative;
   z-index: 1;
-  min-height: min(28vh, 12rem);
-  max-height: 40vh;
-  padding: 14px;
-  font-size: calc(2.05rem + 12.5px);
+  min-height: min(14vh, 5.5rem);
+  max-height: 22vh;
+  padding: 10px 36px 10px 10px;
+  font-size: 18px;
   line-height: 1.45;
-  /* Version marker: yellow dot top-right (remove when no longer needed) */
+  background: #0a1a0a;
+}
+
+/* 3D “ball” info — white italic i, script-like (Libre Baskerville italic) */
+.info-ball-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.05rem;
+  line-height: 1;
+  color: #ffffff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
   background:
-    radial-gradient(circle at calc(100% - 12px) 12px, #ffd400 0 5px, transparent 6px),
-    #0a1a0a;
+    radial-gradient(circle at 32% 28%, rgba(120, 190, 255, 0.95) 0%, transparent 42%),
+    radial-gradient(circle at 50% 100%, rgba(0, 20, 50, 0.85) 0%, transparent 55%),
+    radial-gradient(circle at 50% 50%, #2a6cbc 0%, #153d72 52%, #0a2244 100%);
+  box-shadow:
+    inset 0 3px 6px rgba(255, 255, 255, 0.45),
+    inset 0 -5px 10px rgba(0, 0, 0, 0.45),
+    0 4px 0 #061a33,
+    0 8px 14px rgba(0, 0, 0, 0.55);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.info-ball-btn:active {
+  transform: translateY(2px) scale(0.97);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.35),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.4),
+    0 2px 0 #061a33,
+    0 4px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* Floating info modal */
+.info-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.info-modal.hidden {
+  display: none !important;
+}
+
+.info-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.info-modal-panel {
+  position: relative;
+  z-index: 1;
+  width: min(100%, var(--app-max-w));
+  max-height: min(85vh, 560px);
+  overflow: auto;
+  padding: 18px 16px 16px;
+  border-radius: 14px;
+  border: 1px solid #2d6a2d;
+  background: linear-gradient(180deg, #152818 0%, #0a140a 100%);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75);
+}
+
+.info-modal-title {
+  margin: 0 0 12px;
+  font-family: var(--font-af);
+  font-size: 1.05rem;
+  font-weight: 400;
+  color: #e9fff3;
+}
+
+.info-modal-title:focus {
+  outline: none;
+}
+
+.info-modal-title:focus-visible {
+  outline: 2px solid #3d8c3d;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.info-modal-body {
+  font-family: var(--font-af);
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 400;
+  color: #d2e8d8;
+}
+
+.info-modal-body p {
+  margin: 0 0 10px;
+}
+
+.info-modal-close {
+  margin-top: 14px;
+  width: 100%;
+  font-weight: 400;
 }
 
 #tab-diktafoon .install-btn {
@@ -433,20 +582,29 @@ body {
 .btn-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px 10px;
-  margin-bottom: 28px;
+  gap: var(--btn-stack-gap-y) var(--btn-stack-gap-x);
+  margin-bottom: var(--btn-section-spacer);
+}
+
+.btn-grid > .btn {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .btn-grid .btn.action-wide {
   grid-column: 1 / -1;
 }
 
-.nav-actions {
-  margin-bottom: 14px;
+.btn[data-i18n="modeMyWords"],
+.btn[data-i18n="modeBestChoice"] {
+  line-height: 1.22;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
 .btn {
-  min-height: 46px;
+  min-height: var(--btn-min-height);
   border-radius: 14px;
   border: 1px solid var(--accent);
   background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
@@ -454,6 +612,7 @@ body {
   font-family: var(--font-af);
   font-size: 0.82rem;
   font-weight: 400;
+  white-space: pre-line;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.28),
@@ -511,21 +670,27 @@ body {
 
 .btn.action-wide {
   width: 100%;
-  margin-bottom: 34px;
+  margin-bottom: var(--btn-section-spacer);
 }
 
 .wa-logo {
   display: inline-block;
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  min-height: 40px;
+  /* 20% smaller than 28px */
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
   border-radius: 50%;
   overflow: hidden;
   margin-right: 10px;
-  background: url("/public/walogo.jpg") center / cover no-repeat;
+  background-color: transparent;
+  background-image: url("/public/walogo1.jpg");
+  background-position: center;
+  background-size: 138%;
+  background-repeat: no-repeat;
   vertical-align: middle;
   flex-shrink: 0;
+  mix-blend-mode: screen;
 }
 
 .btn-label {
@@ -534,10 +699,25 @@ body {
 
 .btn[data-action="whatsapp"],
 .btn[data-action="share-app"] {
-  min-height: 58px;
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 12px 10px 10px;
+  box-sizing: border-box;
+  isolation: isolate;
+}
+
+.btn[data-action="whatsapp"] .wa-logo,
+.btn[data-action="share-app"] .wa-logo {
+  margin-right: 0;
+}
+
+.btn[data-action="whatsapp"] .btn-label,
+.btn[data-action="share-app"] .btn-label {
+  flex: 1;
+  text-align: center;
 }
 
 .btn[data-action="stop"]:disabled {
@@ -580,7 +760,7 @@ body {
   color: #9ec59e;
   font-family: var(--font-af);
   font-size: 0.84rem;
-  line-height: 1.4;
+  line-height: 1.5;
 }
 
 .toast {
