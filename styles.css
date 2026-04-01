@@ -437,7 +437,8 @@ body {
   position: relative;
   z-index: 1;
   min-height: min(14vh, 5.5rem);
-  max-height: 22vh;
+  /* Let content drive height (see app.js autoGrowAll); cap so very long notes scroll inside */
+  max-height: min(85vh, 48rem);
   padding: 10px 36px 10px 10px;
   font-size: 18px;
   line-height: 1.45;
