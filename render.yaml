@@ -1,5 +1,5 @@
 # Render Blueprint: https://render.com/docs/blueprint-spec
-# After connect: set ELEVENLABS_API_KEY and OPENAI_API_KEY in the dashboard (sync: false).
+# After connect: set ELEVENLABS_API_KEY, OPENAI_API_KEY, and optionally GA_MEASUREMENT_ID in the dashboard (sync: false).
 services:
   - type: web
     name: phonedictator
@@ -14,4 +14,6 @@ services:
       - key: ELEVENLABS_API_KEY
         sync: false
       - key: OPENAI_API_KEY
+        sync: false
+      - key: GA_MEASUREMENT_ID
         sync: false

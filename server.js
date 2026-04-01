@@ -1,3 +1,8 @@
+/**
+ * Billing / usage (authoritative totals live in vendor consoles — not in app logs):
+ * - OpenAI: https://platform.openai.com/usage
+ * - ElevenLabs: https://elevenlabs.io/app/usage (Speech-to-text / Scribe as configured in transcribeElevenLabs)
+ */
 require("dotenv").config();
 const express = require("express");
 const path = require("path");
@@ -6,6 +11,29 @@ const app = express();
 const port = process.env.PORT || 3000;
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
 const OPENAI_MODEL_FALLBACKS = [OPENAI_MODEL, "gpt-4o-mini", "gpt-4.1-mini"];
+const ADMIN_STATS_PASSWORD = process.env.ADMIN_STATS_PASSWORD || "11274";
+const bootedAtMs = Date.now();
+const usageStats = {
+  totalHttpRequests: 0,
+  totalApiRequests: 0,
+  uniqueVisitors: new Set(),
+  openAiRequests: 0,
+  openAiTokens: 0,
+  elevenLabsRequests: 0,
+  elevenLabsAudioBytes: 0,
+};
+
+app.use((req, _res, next) => {
+  usageStats.totalHttpRequests += 1;
+  if (req.path.startsWith("/api/")) {
+    usageStats.totalApiRequests += 1;
+  }
+  const forwardedIp = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const ip = forwardedIp || req.ip || "unknown";
+  const ua = String(req.headers["user-agent"] || "unknown");
+  usageStats.uniqueVisitors.add(`${ip}|${ua.slice(0, 120)}`);
+  next();
+});
 
 app.use(express.static(__dirname));
 app.use(express.json({ limit: "2mb" }));
@@ -19,6 +47,32 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+/** Public client config (no secrets). GA4 Measurement ID from env — set GA_MEASUREMENT_ID on Render. */
+app.get("/api/config", (_req, res) => {
+  const gaMeasurementId = process.env.GA_MEASUREMENT_ID || null;
+  res.json({
+    gaMeasurementId: gaMeasurementId && /^G-[A-Z0-9]+$/i.test(gaMeasurementId) ? gaMeasurementId : null,
+  });
+});
+
+app.get("/api/admin/stats", (req, res) => {
+  const suppliedPassword = String(req.query.password || "");
+  if (suppliedPassword !== ADMIN_STATS_PASSWORD) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  const uptimeMinutes = Math.max(1, Math.floor((Date.now() - bootedAtMs) / 60000));
+  return res.json({
+    uptimeMinutes,
+    uniqueUsersEstimate: usageStats.uniqueVisitors.size,
+    totalHttpRequests: usageStats.totalHttpRequests,
+    totalApiRequests: usageStats.totalApiRequests,
+    openAiRequests: usageStats.openAiRequests,
+    openAiTotalTokens: usageStats.openAiTokens,
+    elevenLabsRequests: usageStats.elevenLabsRequests,
+    elevenLabsAudioMb: Number((usageStats.elevenLabsAudioBytes / (1024 * 1024)).toFixed(2)),
+  });
+});
+
 app.post("/api/transcribe", async (req, res) => {
   try {
     const audioBuffer = req.body;
@@ -29,6 +83,15 @@ app.post("/api/transcribe", async (req, res) => {
     }
 
     const text = await transcribeElevenLabs(audioBuffer, mimeType);
+    usageStats.elevenLabsRequests += 1;
+    usageStats.elevenLabsAudioBytes += audioBuffer.length;
+    console.log(
+      JSON.stringify({
+        diktaTor: "elevenlabs_stt",
+        audioBytes: audioBuffer.length,
+        mimeType,
+      }),
+    );
     return res.json({ text });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Transcription failed." });
@@ -291,6 +354,20 @@ async function runOpenAi(systemPrompt, userPrompt) {
 
     if (response.ok) {
       const data = await response.json();
+      const usage = data?.usage;
+      if (usage && typeof usage === "object") {
+        usageStats.openAiRequests += 1;
+        usageStats.openAiTokens += Number(usage.total_tokens || 0);
+        console.log(
+          JSON.stringify({
+            diktaTor: "openai_usage",
+            model: data.model || modelName,
+            prompt_tokens: usage.prompt_tokens,
+            completion_tokens: usage.completion_tokens,
+            total_tokens: usage.total_tokens,
+          }),
+        );
+      }
       return data?.choices?.[0]?.message?.content?.trim() || "";
     }
 

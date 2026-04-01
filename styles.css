@@ -119,8 +119,8 @@ body {
   overflow: hidden;
   border-radius: 10px;
   isolation: isolate;
-  /* Let taps/long-press reach the textarea drawn underneath the overlap */
-  pointer-events: none;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 .mascot-image .app-logo {
@@ -560,6 +560,20 @@ body {
   margin-top: 14px;
   width: 100%;
   font-weight: 400;
+}
+
+.admin-stats-panel {
+  max-height: min(82vh, 560px);
+}
+
+.admin-stats-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.admin-stats-list li {
+  margin: 0 0 8px;
+  line-height: 1.5;
 }
 
 #tab-diktafoon .install-btn {

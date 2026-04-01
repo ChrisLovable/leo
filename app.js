@@ -33,6 +33,11 @@ const appInfoModal = document.getElementById("app-info-modal");
 const appInfoBackdrop = document.getElementById("app-info-backdrop");
 const appInfoClose = document.getElementById("app-info-close");
 const appInfoTitle = document.getElementById("app-info-title");
+const adminStatsModal = document.getElementById("admin-stats-modal");
+const adminStatsBackdrop = document.getElementById("admin-stats-backdrop");
+const adminStatsClose = document.getElementById("admin-stats-close");
+const adminStatsTitle = document.getElementById("admin-stats-title");
+const adminStatsList = document.getElementById("admin-stats-list");
 
 const MESSAGES = {
   af: {
@@ -119,6 +124,7 @@ let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") 
 let recordingStartedAtMs = 0;
 /** 0 = Afrikaans logo, 1 = English — drives crossfade + slide */
 let logoBlend = 0;
+let logoLastTapAt = 0;
 
 setup();
 
@@ -140,7 +146,83 @@ function setup() {
   probeHealth();
   probeMicPermission();
   bindInfoModal();
+  bindAdminStatsGesture();
+  initAnalytics();
   setReady();
+}
+
+function bindAdminStatsGesture() {
+  if (!appLogoStackEl) {
+    return;
+  }
+  appLogoStackEl.addEventListener("dblclick", () => {
+    openAdminStatsWithPassword();
+  });
+  appLogoStackEl.addEventListener("touchend", (event) => {
+    const now = Date.now();
+    if (now - logoLastTapAt < 360) {
+      event.preventDefault();
+      logoLastTapAt = 0;
+      openAdminStatsWithPassword();
+      return;
+    }
+    logoLastTapAt = now;
+  }, { passive: false });
+}
+
+async function openAdminStatsWithPassword() {
+  const providedPassword = window.prompt("Admin wagwoord:");
+  if (!providedPassword) {
+    return;
+  }
+  try {
+    const response = await fetch(`/api/admin/stats?password=${encodeURIComponent(providedPassword)}`, {
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      showToast("Verkeerde wagwoord");
+      return;
+    }
+    const stats = await response.json().catch(() => ({}));
+    renderAdminStats(stats);
+    openAdminStatsModal();
+  } catch (_error) {
+    showToast("Kon nie statistiek laai nie");
+  }
+}
+
+function renderAdminStats(stats) {
+  if (!adminStatsList) {
+    return;
+  }
+  const lines = [
+    `Uptime: ${String(stats.uptimeMinutes ?? 0)} minute`,
+    `Unieke gebruikers (geskat): ${String(stats.uniqueUsersEstimate ?? 0)}`,
+    `Totale HTTP versoeke: ${String(stats.totalHttpRequests ?? 0)}`,
+    `API versoeke: ${String(stats.totalApiRequests ?? 0)}`,
+    `OpenAI versoeke: ${String(stats.openAiRequests ?? 0)}`,
+    `OpenAI tokens: ${String(stats.openAiTotalTokens ?? 0)}`,
+    `ElevenLabs STT versoeke: ${String(stats.elevenLabsRequests ?? 0)}`,
+    `ElevenLabs audio MB: ${String(stats.elevenLabsAudioMb ?? 0)}`,
+  ];
+  adminStatsList.innerHTML = lines.map((line) => `<li>${line}</li>`).join("");
+}
+
+function openAdminStatsModal() {
+  if (!adminStatsModal) {
+    return;
+  }
+  adminStatsModal.classList.remove("hidden");
+  adminStatsModal.setAttribute("aria-hidden", "false");
+  adminStatsTitle?.focus();
+}
+
+function closeAdminStatsModal() {
+  if (!adminStatsModal) {
+    return;
+  }
+  adminStatsModal.classList.add("hidden");
+  adminStatsModal.setAttribute("aria-hidden", "true");
 }
 
 function bindInfoModal() {
@@ -170,11 +252,42 @@ function bindInfoModal() {
   });
   appInfoClose?.addEventListener("click", closeModal);
   appInfoBackdrop?.addEventListener("click", closeModal);
+  adminStatsClose?.addEventListener("click", closeAdminStatsModal);
+  adminStatsBackdrop?.addEventListener("click", closeAdminStatsModal);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !appInfoModal.classList.contains("hidden")) {
       closeModal();
+      return;
+    }
+    if (e.key === "Escape" && adminStatsModal && !adminStatsModal.classList.contains("hidden")) {
+      closeAdminStatsModal();
     }
   });
+}
+
+/** GA4 when GA_MEASUREMENT_ID is set on the server (see /api/config). No login; anonymous page metrics. */
+function initAnalytics() {
+  fetch("/api/config", { cache: "no-store" })
+    .then((r) => r.json().catch(() => ({})))
+    .then((config) => {
+      const id = config?.gaMeasurementId;
+      if (!id || typeof id !== "string" || !/^G-[A-Z0-9]+$/i.test(id)) {
+        return;
+      }
+      const ext = document.createElement("script");
+      ext.async = true;
+      ext.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
+      document.head.appendChild(ext);
+      const inline = document.createElement("script");
+      inline.textContent = [
+        "window.dataLayer=window.dataLayer||[];",
+        "function gtag(){dataLayer.push(arguments);}",
+        "gtag('js',new Date());",
+        `gtag('config','${id.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}');`,
+      ].join("");
+      document.head.appendChild(inline);
+    })
+    .catch(() => {});
 }
 
 async function probeHealth() {
