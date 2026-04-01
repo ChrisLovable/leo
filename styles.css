@@ -248,6 +248,14 @@ body {
   text-align: center;
 }
 
+.phase-note {
+  margin: 4px 6px 14px;
+  color: #ffffff;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
 .lang-toggle {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -584,7 +592,7 @@ body {
 
 .feedback-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 14px;
 }
@@ -598,9 +606,9 @@ body {
 
 .feedback-option img {
   width: 100%;
-  max-width: 180px;
+  max-width: 100%;
   aspect-ratio: 1 / 1;
-  object-fit: cover;
+  object-fit: fill;
   border-radius: 10px;
   border: 1px solid #2d6a2d;
   background: #0a1a0a;

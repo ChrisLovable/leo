@@ -128,7 +128,7 @@ let toastTimer = null;
 let activeStartButton = null;
 let deferredInstallPrompt = null;
 let speechRecognition = null;
-let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
+let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") !== "0";
 let recordingStartedAtMs = 0;
 let startPending = false;
 let startAttemptId = 0;
@@ -756,9 +756,15 @@ async function startRecording(startBtn) {
   }
 
   if (useBrowserSpeechFallback) {
-    showToast(t("fallbackActive"));
-    startBrowserRecognition(startBtn);
-    return;
+    const hasBrowserSpeech = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (hasBrowserSpeech) {
+      showToast(t("fallbackActive"));
+      startBrowserRecognition(startBtn);
+      return;
+    }
+    // If browser STT is unavailable, transparently fall back to ElevenLabs path.
+    useBrowserSpeechFallback = false;
+    localStorage.setItem("useBrowserSpeechFallback", "0");
   }
 
   const attemptId = ++startAttemptId;
