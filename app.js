@@ -38,6 +38,12 @@ const adminStatsBackdrop = document.getElementById("admin-stats-backdrop");
 const adminStatsClose = document.getElementById("admin-stats-close");
 const adminStatsTitle = document.getElementById("admin-stats-title");
 const adminStatsList = document.getElementById("admin-stats-list");
+const feedbackModal = document.getElementById("feedback-modal");
+const feedbackBackdrop = document.getElementById("feedback-backdrop");
+const feedbackTitle = document.getElementById("feedback-title");
+const feedbackSubmitBtn = document.getElementById("feedback-submit");
+const feedbackBackBtn = document.getElementById("feedback-back");
+const feedbackTextEl = document.getElementById("feedback-text");
 
 const MESSAGES = {
   af: {
@@ -63,6 +69,7 @@ const MESSAGES = {
     btnCopyAnswer: "Kopieer antwoord",
     btnWhatsapp: "Kopieer na WhatsApp",
     btnShareAppWhatsapp: "Deel\nDikta‑Tor",
+    btnFeedback: "Evalueer Dikta-Tor",
     installApp: "Installeer Dikta-Tor",
     dictationPlaceholder: "Tik of praat jou hart uit...",
     emailInputPlaceholder: "Dikteer of tik jou notas vir die epos...",
@@ -95,6 +102,7 @@ const MESSAGES = {
     whatsappFallback: "WhatsApp nie beskikbaar nie, teks is gekopieer",
     appShareOpened: "App-skakel oop in WhatsApp",
     appShareCopied: "App-skakel gekopieer",
+    feedbackSubmitted: "Dankie vir jou terugvoer!",
     appInstalled: "App is geinstalleer",
     installUnavailable: "Installeer tans nie beskikbaar nie",
     fallbackEnabled: "ElevenLabs geblokkeer. Gebruik nou tydelik foon spraakherkenning.",
@@ -122,6 +130,8 @@ let deferredInstallPrompt = null;
 let speechRecognition = null;
 let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
 let recordingStartedAtMs = 0;
+let startPending = false;
+let startAttemptId = 0;
 /** 0 = Afrikaans logo, 1 = English — drives crossfade + slide */
 let logoBlend = 0;
 let logoLastTapAt = 0;
@@ -146,6 +156,7 @@ function setup() {
   probeHealth();
   probeMicPermission();
   bindInfoModal();
+  bindFeedbackModal();
   bindAdminStatsGesture();
   initAnalytics();
   setReady();
@@ -261,8 +272,46 @@ function bindInfoModal() {
     }
     if (e.key === "Escape" && adminStatsModal && !adminStatsModal.classList.contains("hidden")) {
       closeAdminStatsModal();
+      return;
+    }
+    if (e.key === "Escape" && feedbackModal && !feedbackModal.classList.contains("hidden")) {
+      closeFeedbackModal();
     }
   });
+}
+
+function bindFeedbackModal() {
+  if (!feedbackModal) {
+    return;
+  }
+  feedbackBackdrop?.addEventListener("click", closeFeedbackModal);
+  feedbackBackBtn?.addEventListener("click", closeFeedbackModal);
+  feedbackSubmitBtn?.addEventListener("click", submitFeedbackLocalOnly);
+}
+
+function openFeedbackModal() {
+  if (!feedbackModal) {
+    return;
+  }
+  feedbackModal.classList.remove("hidden");
+  feedbackModal.setAttribute("aria-hidden", "false");
+  feedbackTitle?.focus();
+}
+
+function closeFeedbackModal() {
+  if (!feedbackModal) {
+    return;
+  }
+  feedbackModal.classList.add("hidden");
+  feedbackModal.setAttribute("aria-hidden", "true");
+}
+
+function submitFeedbackLocalOnly() {
+  const selected = document.querySelector('input[name="feedback-satisfaction"]:checked');
+  const notes = String(feedbackTextEl?.value || "").trim();
+  debug(`feedback local submit: option=${selected?.value || "none"} chars=${notes.length}`);
+  showToast(t("feedbackSubmitted"));
+  closeFeedbackModal();
 }
 
 /** GA4 when GA_MEASUREMENT_ID is set on the server (see /api/config). No login; anonymous page metrics. */
@@ -572,6 +621,10 @@ function bindGenericButtons() {
       }
       if (action === "open-diktafoon") {
         switchPanel("diktafoon");
+        return;
+      }
+      if (action === "feedback") {
+        openFeedbackModal();
       }
     });
   });
@@ -708,9 +761,21 @@ async function startRecording(startBtn) {
     return;
   }
 
+  const attemptId = ++startAttemptId;
+  startPending = true;
+  activeStartButton = startBtn || null;
+  setRecorderButtonState(true);
+  setBusy(t("listening"));
+
   const ready = await ensureRecorder();
+  if (attemptId !== startAttemptId) {
+    return;
+  }
   if (!ready) {
+    startPending = false;
     debug("recorder init failed");
+    setRecorderButtonState(false);
+    setReady();
     showToast(t("micUnavailable"));
     return;
   }
@@ -718,11 +783,20 @@ async function startRecording(startBtn) {
   try {
     mediaRecorder.start();
   } catch (error) {
+    if (attemptId !== startAttemptId) {
+      return;
+    }
     debug(`media recorder start failed: ${error?.message || "unknown error"}`);
     // Reset and retry once with a fresh recorder so the next tap does not dead-end.
     mediaRecorder = null;
     const retryReady = await ensureRecorder();
+    if (attemptId !== startAttemptId) {
+      return;
+    }
     if (!retryReady) {
+      startPending = false;
+      setRecorderButtonState(false);
+      setReady();
       showToast(t("micUnavailable"));
       return;
     }
@@ -730,11 +804,21 @@ async function startRecording(startBtn) {
     try {
       mediaRecorder.start();
     } catch (retryError) {
+      if (attemptId !== startAttemptId) {
+        return;
+      }
+      startPending = false;
       debug(`media recorder retry start failed: ${retryError?.message || "unknown error"}`);
+      setRecorderButtonState(false);
+      setReady();
       showToast(t("micUnavailable"));
       return;
     }
   }
+  if (attemptId !== startAttemptId) {
+    return;
+  }
+  startPending = false;
   recording = true;
   recordingStartedAtMs = Date.now();
   activeStartButton = startBtn || null;
@@ -745,6 +829,15 @@ async function startRecording(startBtn) {
 }
 
 function stopRecording() {
+  if (startPending) {
+    startAttemptId += 1;
+    startPending = false;
+    recording = false;
+    setRecorderButtonState(false);
+    setReady();
+    debug("stop pressed during pending start");
+    return;
+  }
   if (!recording) {
     setRecorderButtonState(false);
     setReady();
@@ -894,7 +987,13 @@ async function appendTranscription(blob) {
   setBusy(t("transcribing"));
   debug("sending audio to /api/transcribe");
   try {
-    const text = await transcribeAudio(blob);
+    const rawText = await transcribeAudio(blob);
+    const text = normalizeTranscriptionText(rawText);
+    if (isGarbageTranscription(text)) {
+      showToast(t("noSpeechFound"));
+      debug("transcribe filtered as background/noise");
+      return;
+    }
     debug(`transcribe ok, chars=${text.length}`);
     if (!text.trim()) {
       showToast(t("noSpeechFound"));
@@ -932,6 +1031,44 @@ async function appendTranscription(blob) {
     }
     showToast(error.message);
   }
+}
+
+function normalizeTranscriptionText(text) {
+  const input = String(text || "");
+  const backgroundOnlyPattern = /^(\s*\(achtergrond ?muziek\)\s*)+$/i;
+  if (backgroundOnlyPattern.test(input)) {
+    return "Ek hoor net klanke in die agtergrond....";
+  }
+  return input;
+}
+
+function isGarbageTranscription(text) {
+  const input = String(text || "").trim();
+  if (!input) {
+    return true;
+  }
+
+  // Pure "(...)" blocks are usually background event labels, not speech.
+  const parenBlocksOnly = /^(\s*\([^)]*\)\s*)+$/;
+  if (!parenBlocksOnly.test(input)) {
+    return false;
+  }
+
+  const knownNoiseWords = [
+    "achtergrondmuziek",
+    "achtergrond muziek",
+    "automaat-spoelgeluid",
+    "automaan sluit",
+    "geratel",
+    "magnetron",
+    "muziek",
+    "music",
+    "background",
+    "noise",
+    "klank",
+  ];
+  const lower = input.toLowerCase();
+  return knownNoiseWords.some((word) => lower.includes(word));
 }
 
 async function copyFrom(id) {

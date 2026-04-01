@@ -64,6 +64,7 @@
           <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Deel app</span>
         </button>
       </div>
+      <button class="btn action-wide" type="button" data-action="feedback" data-i18n="btnFeedback">Evalueer Dikta-Tor</button>
       <p class="first-screen-note" data-i18n="appTitle">Dikta-Tor: Ons taal. Ons tor. Hy sit jou tor weer terug!</p>
     </section>
 
@@ -152,6 +153,31 @@
         <ul id="admin-stats-list" class="admin-stats-list"></ul>
       </div>
       <button type="button" class="info-modal-close btn" id="admin-stats-close">Maak toe</button>
+    </div>
+  </div>
+
+  <div id="feedback-modal" class="info-modal hidden" role="dialog" aria-modal="true" aria-labelledby="feedback-title" aria-hidden="true">
+    <div class="info-modal-backdrop" id="feedback-backdrop" tabindex="-1"></div>
+    <div class="info-modal-panel feedback-panel">
+      <h2 id="feedback-title" class="info-modal-title" tabindex="-1">Evalueer Dikta-Tor</h2>
+      <div class="info-modal-body">
+        <div class="feedback-options" role="radiogroup" aria-label="Tevredenheid keuse">
+          <label class="feedback-option">
+            <img src="/public/satisfaction1.jpg" alt="Tevredenheid opsie 1" loading="lazy">
+            <input type="radio" name="feedback-satisfaction" value="satisfaction1">
+          </label>
+          <label class="feedback-option">
+            <img src="/public/satisfaction2.jpg" alt="Tevredenheid opsie 2" loading="lazy">
+            <input type="radio" name="feedback-satisfaction" value="satisfaction2">
+          </label>
+        </div>
+        <label for="feedback-text" class="feedback-label">Enige ander terugvoer?</label>
+        <textarea id="feedback-text" class="input-box feedback-text" placeholder="Skryf jou terugvoer hier..."></textarea>
+      </div>
+      <div class="btn-grid feedback-actions">
+        <button type="button" class="btn" id="feedback-submit">Submit</button>
+        <button type="button" class="btn" id="feedback-back">Back</button>
+      </div>
     </div>
   </div>
 
