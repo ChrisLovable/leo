@@ -49,7 +49,7 @@ const MESSAGES = {
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord 'n epos",
     backToDictation: "Terug na Diktafoon",
-    btnStart: "Gesels met Dikta-Tor",
+    btnStart: "Gesels met\nDikta‑Tor",
     btnStartListening: "Dikta-Tor luister aandagtig......",
     btnStop: "Moeg gepraat",
     btnClear: "Vee teks uit",
@@ -62,7 +62,7 @@ const MESSAGES = {
     btnRefine: "Vra Dikta-Tor om antwoord te verfyn.",
     btnCopyAnswer: "Kopieer antwoord",
     btnWhatsapp: "Kopieer na WhatsApp",
-    btnShareAppWhatsapp: "Deel Dikta-Tor",
+    btnShareAppWhatsapp: "Deel\nDikta‑Tor",
     installApp: "Installeer Dikta-Tor",
     dictationPlaceholder: "Tik of praat jou hart uit...",
     emailInputPlaceholder: "Dikteer of tik jou notas vir die epos...",
@@ -715,7 +715,26 @@ async function startRecording(startBtn) {
     return;
   }
   audioChunks = [];
-  mediaRecorder.start();
+  try {
+    mediaRecorder.start();
+  } catch (error) {
+    debug(`media recorder start failed: ${error?.message || "unknown error"}`);
+    // Reset and retry once with a fresh recorder so the next tap does not dead-end.
+    mediaRecorder = null;
+    const retryReady = await ensureRecorder();
+    if (!retryReady) {
+      showToast(t("micUnavailable"));
+      return;
+    }
+    audioChunks = [];
+    try {
+      mediaRecorder.start();
+    } catch (retryError) {
+      debug(`media recorder retry start failed: ${retryError?.message || "unknown error"}`);
+      showToast(t("micUnavailable"));
+      return;
+    }
+  }
   recording = true;
   recordingStartedAtMs = Date.now();
   activeStartButton = startBtn || null;
@@ -815,10 +834,19 @@ function startBrowserRecognition(startBtn) {
 }
 
 async function ensureRecorder() {
-  if (mediaRecorder) {
+  if (mediaRecorder && isRecorderUsable()) {
     debug("media recorder reused");
     return true;
   }
+  if (mediaStream) {
+    try {
+      mediaStream.getTracks().forEach((track) => track.stop());
+    } catch (_error) {
+      /* ignore */
+    }
+  }
+  mediaRecorder = null;
+  mediaStream = null;
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     mediaRecorder = MediaRecorder.isTypeSupported("audio/webm")
@@ -846,6 +874,20 @@ async function ensureRecorder() {
     debug(`getUserMedia failed: ${error?.message || "unknown error"}`);
     return false;
   }
+}
+
+function isRecorderUsable() {
+  if (!mediaRecorder || !mediaStream) {
+    return false;
+  }
+  if (mediaRecorder.state !== "inactive") {
+    return false;
+  }
+  const tracks = mediaStream.getAudioTracks();
+  if (!tracks || tracks.length === 0) {
+    return false;
+  }
+  return tracks.some((track) => track.readyState === "live");
 }
 
 async function appendTranscription(blob) {

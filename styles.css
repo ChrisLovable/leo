@@ -409,7 +409,7 @@ body {
   resize: vertical;
   border-radius: 6px;
   border: 1px solid #0d1f0d;
-  background: #0a1a0a;
+  background: #102510;
   color: #ffffff;
   font-family: var(--font-af);
   padding: 10px 12px;
@@ -442,7 +442,7 @@ body {
   padding: 10px 36px 10px 10px;
   font-size: 18px;
   line-height: 1.45;
-  background: #0a1a0a;
+  background: #102510;
 }
 
 /* 3D “ball” info — white italic i, script-like (Libre Baskerville italic) */
@@ -588,7 +588,7 @@ body {
 }
 
 .input-box.output {
-  background: #0a1a0a;
+  background: #102510;
   border-color: #0d1f0d;
   box-shadow:
     inset 3px 3px 8px rgba(0, 0, 0, 0.8),
