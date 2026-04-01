@@ -6,10 +6,6 @@ const APP_SHELL = [
   "/app.js",
   "/api.js",
   "/public/manifest.webmanifest",
-  "/public/logo192.png",
-  "/public/logo512.png",
-  "/public/logo.jpg",
-  "/public/whatsapp-icon.png",
 ];
 
 self.addEventListener("install", (event) => {

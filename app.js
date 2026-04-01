@@ -523,20 +523,14 @@ function isStandaloneMode() {
 }
 
 async function registerServiceWorker() {
-  // Disable service worker caching during active debug/deploy cycles.
   if (!("serviceWorker" in navigator)) {
     return;
   }
   try {
-    const registrations = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(registrations.map((registration) => registration.unregister()));
-    if ("caches" in window) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((key) => caches.delete(key)));
-    }
-    debug("service worker/cache cleared");
+    await navigator.serviceWorker.register("/sw.js");
+    debug("service worker registered");
   } catch (error) {
-    debug(`service worker clear failed: ${error?.message || "unknown error"}`);
+    debug(`service worker register failed: ${error?.message || "unknown error"}`);
   }
 }
 
@@ -856,8 +850,18 @@ async function startRecording(startBtn) {
   if (useBrowserSpeechFallback) {
     const hasBrowserSpeech = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
     if (hasBrowserSpeech) {
+      const attemptId = ++startAttemptId;
+      startPending = true;
+      activeStartButton = startBtn || null;
+      setRecorderButtonState(true);
+      setBusy(t("listening"));
       showToast(t("fallbackActive"));
-      startBrowserRecognition(startBtn);
+      const started = startBrowserRecognition(startBtn, attemptId);
+      if (!started) {
+        startPending = false;
+        setRecorderButtonState(false);
+        setReady();
+      }
       return;
     }
     // If browser STT is unavailable, transparently fall back to ElevenLabs path.
@@ -937,6 +941,13 @@ function stopRecording() {
     startAttemptId += 1;
     startPending = false;
     recording = false;
+    if (useBrowserSpeechFallback && speechRecognition) {
+      try {
+        speechRecognition.abort();
+      } catch (_error) {
+        /* ignore */
+      }
+    }
     setRecorderButtonState(false);
     setReady();
     debug("stop pressed during pending start");
@@ -963,12 +974,12 @@ function stopRecording() {
   }
 }
 
-function startBrowserRecognition(startBtn) {
+function startBrowserRecognition(startBtn, attemptId = 0) {
   const RecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!RecognitionClass) {
     debug("browser speech unsupported");
     showToast(t("fallbackUnsupported"));
-    return;
+    return false;
   }
 
   if (!speechRecognition) {
@@ -1012,21 +1023,28 @@ function startBrowserRecognition(startBtn) {
   // Dictation input is Afrikaans-only.
   speechRecognition.lang = "af-ZA";
   debug(`browser speech lang=${speechRecognition.lang}`);
+  if (attemptId && attemptId !== startAttemptId) {
+    return false;
+  }
   activeInputId = startBtn?.dataset?.target || activeInputId;
   activeStartButton = startBtn || null;
   recording = true;
+  startPending = false;
   setRecorderButtonState(true);
   setBusy(t("listening"));
   showToast(t("listening"));
   debug(`browser speech started on ${activeInputId}`);
   try {
     speechRecognition.start();
+    return true;
   } catch (error) {
     debug(`browser speech start failed: ${error?.message || "unknown error"}`);
     showToast(t("fallbackUnsupported"));
     recording = false;
+    startPending = false;
     setRecorderButtonState(false);
     setReady();
+    return false;
   }
 }
 
