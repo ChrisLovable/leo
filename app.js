@@ -9,8 +9,6 @@ import {
 
 const statusEl = document.getElementById("status-line");
 const toastEl = document.getElementById("toast");
-const debugLogEl = document.getElementById("debug-log");
-const debugToggleEl = document.getElementById("debug-toggle");
 const languageToggleEl = document.getElementById("language-toggle");
 const langOptionEls = Array.from(document.querySelectorAll(".language-toggle .lang-option"));
 const appLogoStackEl = document.querySelector(".app-logo-stack");
@@ -141,19 +139,8 @@ function setup() {
   registerServiceWorker();
   probeHealth();
   probeMicPermission();
-  bindDebugToggle();
   bindInfoModal();
   setReady();
-}
-
-function bindDebugToggle() {
-  if (!debugToggleEl || !debugLogEl) {
-    return;
-  }
-  debugToggleEl.addEventListener("click", () => {
-    const hidden = debugLogEl.classList.toggle("hidden");
-    debugToggleEl.textContent = hidden ? "Debug" : "Hide";
-  });
 }
 
 function bindInfoModal() {
@@ -907,15 +894,9 @@ function showToast(message) {
 }
 
 function debug(message) {
-  if (!debugLogEl) {
-    return;
+  if (typeof console !== "undefined" && console.debug) {
+    console.debug(`[dikta-tor] ${message}`);
   }
-  const now = new Date();
-  const ts = now.toLocaleTimeString([], { hour12: false });
-  const line = `[${ts}] ${message}`;
-  const current = debugLogEl.textContent || "";
-  const lines = `${line}\n${current}`.split("\n").slice(0, 18).join("\n");
-  debugLogEl.textContent = lines;
 }
 
 function t(key) {
