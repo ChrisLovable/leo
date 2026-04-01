@@ -249,6 +249,9 @@ body {
 }
 
 .phase-note {
+  display: block !important;
+  clear: both;
+  width: 100%;
   margin: 2px 6px 14px;
   color: #ffffff;
   font-size: 0.82rem;
@@ -257,6 +260,8 @@ body {
 }
 
 .phase-version {
+  display: block !important;
+  width: 100%;
   margin: 4px 6px 0;
   color: #ffffff;
   font-size: 0.82rem;
