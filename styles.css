@@ -556,8 +556,8 @@ body {
 
 .info-modal-body {
   font-family: var(--font-af);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.6;
   font-weight: 400;
   color: #d2e8d8;
 }
@@ -592,7 +592,7 @@ body {
 
 .feedback-options {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 14px;
 }
