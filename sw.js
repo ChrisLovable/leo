@@ -1,4 +1,4 @@
-const CACHE_NAME = "dikta-tor-shell-v1";
+const CACHE_NAME = "dikta-tor-shell-v2";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -33,6 +33,26 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") {
+    return;
+  }
+
+  const requestUrl = new URL(event.request.url);
+  const isSameOrigin = requestUrl.origin === self.location.origin;
+  const criticalPaths = new Set(["/", "/index.html", "/styles.css", "/app.js", "/api.js"]);
+  const isCriticalShellRequest = isSameOrigin && criticalPaths.has(requestUrl.pathname);
+
+  if (isCriticalShellRequest) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200 && response.type === "basic") {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request))
+    );
     return;
   }
 
