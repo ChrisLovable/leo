@@ -249,10 +249,18 @@ body {
 }
 
 .phase-note {
-  margin: 4px 6px 14px;
+  margin: 2px 6px 14px;
   color: #ffffff;
   font-size: 0.82rem;
   line-height: 1.4;
+  text-align: center;
+}
+
+.phase-version {
+  margin: 4px 6px 0;
+  color: #ffffff;
+  font-size: 0.82rem;
+  line-height: 1.2;
   text-align: center;
 }
 
