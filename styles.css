@@ -590,11 +590,26 @@ body {
   max-height: min(88vh, 640px);
 }
 
+.feedback-subcontainer {
+  border: 1px solid #2d6a2d;
+  border-radius: 12px;
+  background: rgba(11, 28, 12, 0.7);
+  padding: 10px 10px 12px;
+  margin-bottom: 14px;
+}
+
+.feedback-question {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+  color: #ffffff;
+  text-align: center;
+}
+
 .feedback-options {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 14px;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin-bottom: 0;
 }
 
 .feedback-option {
@@ -606,9 +621,9 @@ body {
 
 .feedback-option img {
   width: 100%;
-  max-width: 100%;
+  max-width: 320px;
   aspect-ratio: 1 / 1;
-  object-fit: fill;
+  object-fit: contain;
   border-radius: 10px;
   border: 1px solid #2d6a2d;
   background: #0a1a0a;

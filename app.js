@@ -103,7 +103,7 @@ const MESSAGES = {
     appShareOpened: "App-skakel oop in WhatsApp",
     appShareCopied: "App-skakel gekopieer",
     feedbackSubmitted: "Dankie vir jou terugvoer!",
-    appInstalled: "App is geinstalleer",
+    appInstalled: "Applikasie is geinstaller. 'n Ikoon sal nou deel wees van jou tuis-skerm",
     installUnavailable: "Installeer tans nie beskikbaar nie",
     fallbackEnabled: "ElevenLabs geblokkeer. Gebruik nou tydelik foon spraakherkenning.",
     fallbackRetry: "Probeer weer: fallback is nou aan.",
@@ -395,7 +395,9 @@ function setupInstallFlow() {
     deferredInstallPrompt = null;
     installBtn.classList.add("hidden");
     sessionStorage.removeItem(INSTALL_BANNER_KEY);
-    showToast(t("appInstalled"));
+    window.setTimeout(() => {
+      showToast(t("appInstalled"), 3000);
+    }, 3000);
   });
 
   installBtn.addEventListener("click", async () => {
@@ -1184,11 +1186,11 @@ function updateClearButtonStates() {
   });
 }
 
-function showToast(message) {
+function showToast(message, durationMs = 3600) {
   toastEl.textContent = message;
   toastEl.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 3600);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), durationMs);
 }
 
 function debug(message) {
