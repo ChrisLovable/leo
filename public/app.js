@@ -240,6 +240,7 @@ function setup() {
   probeHealth();
   probeMicPermission();
   bindInfoModal();
+  animateInfoButtonOnOpen();
   bindFeedbackModal();
   bindFreeformFeedbackModal();
   bindPartnerFooterLinkTracking();
@@ -461,6 +462,22 @@ function bindInfoModal() {
       closeFeedbackModal();
     }
   });
+}
+
+function animateInfoButtonOnOpen() {
+  if (!appInfoBtn) return;
+  // Once per page load (app open)
+  if (sessionStorage.getItem("dikta_tor_info_btn_intro_v1") === "1") return;
+  sessionStorage.setItem("dikta_tor_info_btn_intro_v1", "1");
+
+  const originalText = appInfoBtn.textContent;
+  appInfoBtn.textContent = "Lees hier as jy nog nie het";
+  appInfoBtn.classList.add("info-btn-intro");
+
+  window.setTimeout(() => {
+    appInfoBtn.classList.remove("info-btn-intro");
+    appInfoBtn.textContent = originalText || "i";
+  }, 2700);
 }
 
 function bindFeedbackModal() {
