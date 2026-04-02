@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dikta-Tor — Rewrite Prompt Test Harness</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --gold: #d4af37;
+      --gold-dim: rgba(212, 175, 55, 0.35);
+      --panel-in: #1a1a1a;
+      --panel-out: #242424;
+      --text: #e8e8e8;
+      --muted: #888;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Inter", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding: 24px 16px 48px;
+    }
+    .wrap {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--gold);
+      margin: 0 0 20px;
+      letter-spacing: -0.02em;
+    }
+    .btn-gold {
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 10px 22px;
+      border: 2px solid var(--gold);
+      background: transparent;
+      color: var(--gold);
+      border-radius: 8px;
+      cursor: pointer;
+      margin-bottom: 28px;
+    }
+    .btn-gold:hover:not(:disabled) {
+      background: rgba(212, 175, 55, 0.12);
+    }
+    .btn-gold:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .btn-run {
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 8px 16px;
+      border: 1px solid var(--gold);
+      background: rgba(212, 175, 55, 0.08);
+      color: var(--gold);
+      border-radius: 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .btn-run:hover:not(:disabled) {
+      background: rgba(212, 175, 55, 0.18);
+    }
+    .btn-run:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .card {
+      border: 1px solid var(--gold-dim);
+      border-radius: 12px;
+      padding: 16px;
+      background: #111;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 14px;
+      gap: 12px;
+    }
+    .card-title {
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: var(--text);
+    }
+    .badge-lang {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--gold);
+      color: var(--gold);
+    }
+    .panels {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 800px) {
+      .panels { grid-template-columns: 1fr; }
+    }
+    .panel-label {
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .panel-in {
+      background: var(--panel-in);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 0.88rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      min-height: 100px;
+    }
+    .panel-out-wrap {
+      position: relative;
+      background: var(--panel-out);
+      border-radius: 8px;
+      min-height: 100px;
+      padding: 12px;
+    }
+    .panel-out {
+      font-size: 0.88rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 0;
+    }
+    .panel-out.error {
+      color: #f08080;
+    }
+    .spinner {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(36, 36, 36, 0.85);
+      border-radius: 8px;
+    }
+    .spinner.hidden { display: none; }
+    .spinner::after {
+      content: "";
+      width: 32px;
+      height: 32px;
+      border: 3px solid var(--gold-dim);
+      border-top-color: var(--gold);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .card-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-top: 4px;
+    }
+    .stars {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .star {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      cursor: not-allowed;
+      font-size: 1.35rem;
+      line-height: 1;
+      color: var(--muted);
+    }
+    .star.active {
+      color: var(--gold);
+    }
+    .stars.enabled .star {
+      cursor: pointer;
+    }
+    .stars.enabled .star:hover {
+      transform: scale(1.08);
+    }
+    .notes-input {
+      flex: 1;
+      min-width: 140px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      padding: 8px 12px;
+      border: 1px solid #333;
+      border-radius: 6px;
+      background: #0d0d0d;
+      color: var(--text);
+    }
+    .notes-input::placeholder {
+      color: #555;
+    }
+    .status-badge {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 4px 10px;
+      border-radius: 4px;
+      margin-left: auto;
+    }
+    .status-PENDING { background: #333; color: #aaa; }
+    .status-RUNNING { background: #2a3a5c; color: #8cb4ff; }
+    .status-DONE { background: #1e3d2a; color: #7dcea0; }
+    .status-ERROR { background: #3d1e1e; color: #f5a5a5; }
+    .export-row {
+      margin-top: 36px;
+      padding-top: 24px;
+      border-top: 1px solid var(--gold-dim);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Dikta-Tor — Rewrite Prompt Test Harness</h1>
+    <button type="button" class="btn-gold" id="run-all">Run All Tests</button>
+    <div class="cards" id="cards"></div>
+    <div class="export-row">
+      <button type="button" class="btn-gold" id="export-btn">Export Results</button>
+    </div>
+  </div>
+
+  <script>
+    const TESTS = [
+      {
+        id: 1,
+        label: "Casual Afrikaans — no punctuation",
+        language: "af",
+        input: "ek het gister die kliënt gesien en hy sê hy is nie tevrede met die kontrak nie hy wil hê ons moet dit hersien voor die einde van die week",
+      },
+      {
+        id: 2,
+        label: "Filler words — voice dictation",
+        language: "af",
+        input: "uhm ja so ek dink uhm die vergadering moet uh verskuif word na uhm volgende week want hierdie week is ek nogal besig ja",
+      },
+      {
+        id: 3,
+        label: "Rambling and repetitive",
+        language: "af",
+        input: "ek wil die dokument stuur ek moet die dokument stuur voor vrydag want die kliënt wag vir die dokument en ons kan nie wag tot maandag nie want die kliënt het gesê vrydag",
+      },
+      {
+        id: 4,
+        label: "Mixed Afrikaans/English code-switching",
+        language: "af",
+        input: "die client is nie happy met die proposal nie en hy wil 'n meeting schedule vir next week om dit te discuss",
+      },
+      {
+        id: 5,
+        label: "Numbers spoken out",
+        language: "af",
+        input: "die bedrag is twee honderd en vyftig duisend rand en dit moet betaal word binne veertien dae",
+      },
+      {
+        id: 6,
+        label: "Legal instruction — informal tone",
+        language: "af",
+        input: "sê vir die ander kant hulle moet die stukke voor vrydag by ons inhandig anders gaan ons hof toe",
+      },
+      {
+        id: 7,
+        label: "Very short fragment",
+        language: "af",
+        input: "vergadering verskuif na donderdag",
+      },
+      {
+        id: 8,
+        label: "English input — output expected in Afrikaans",
+        language: "af",
+        input: "the client called this morning and said he wants to cancel the agreement with immediate effect",
+      },
+      {
+        id: 9,
+        label: "Proper nouns and names",
+        language: "af",
+        input: "mnr van der merwe van pretoria het gebel en gesê mev nkosi moet hom terugbel voor twaalfuur",
+      },
+      {
+        id: 10,
+        label: "Emotional / frustrated dictation",
+        language: "af",
+        input: "dit is nou die derde keer dat hulle nie opdaag nie ek is moeg ek wil hê julle moet hierdie saak nou afhandel ons kan nie so aan gaan nie",
+      },
+    ];
+
+    /** @type {Map<number, { status: string, output: string, rating: number, notes: string, duration_ms: number | null, completedAt: string | null, isError: boolean }>} */
+    const state = new Map();
+
+    function initState() {
+      TESTS.forEach((t) => {
+        state.set(t.id, {
+          status: "PENDING",
+          output: "",
+          rating: 0,
+          notes: "",
+          duration_ms: null,
+          completedAt: null,
+          isError: false,
+        });
+      });
+    }
+
+    function renderCards() {
+      const root = document.getElementById("cards");
+      root.innerHTML = "";
+      TESTS.forEach((t) => {
+        const s = state.get(t.id);
+        const card = document.createElement("div");
+        card.className = "card";
+        card.dataset.id = String(t.id);
+
+        const langBadge = t.language === "af" ? "AF" : "EN";
+        const starsEnabled = s.status === "DONE" || s.status === "ERROR";
+        const starsClass = "stars" + (starsEnabled ? " enabled" : "");
+
+        let starsHtml = "";
+        for (let i = 1; i <= 5; i += 1) {
+          const active = s.rating >= i ? " active" : "";
+          starsHtml += `<button type="button" class="star${active}" data-star="${i}" aria-label="${i} stars">${"\u2605"}</button>`;
+        }
+
+        card.innerHTML = `
+          <div class="card-head">
+            <div class="card-title">${t.id}. ${escapeHtml(t.label)}</div>
+            <span class="badge-lang">${langBadge}</span>
+          </div>
+          <div class="panels">
+            <div>
+              <div class="panel-label">Input</div>
+              <div class="panel-in">${escapeHtml(t.input)}</div>
+            </div>
+            <div>
+              <div class="panel-label">Output</div>
+              <div class="panel-out-wrap">
+                <div class="spinner ${s.status === "RUNNING" ? "" : "hidden"}" data-role="spinner"></div>
+                <p class="panel-out ${s.isError ? "error" : ""}" data-role="output">${s.output ? escapeHtml(s.output) : ""}</p>
+              </div>
+            </div>
+          </div>
+          <div class="card-footer">
+            <div class="${starsClass}" data-role="stars">${starsHtml}</div>
+            <input type="text" class="notes-input" data-role="notes" placeholder="Notes..." value="${escapeAttr(s.notes)}" />
+            <button type="button" class="btn-run" data-role="run">Run</button>
+            <span class="status-badge status-${s.status}" data-role="status">${s.status}</span>
+          </div>
+        `;
+
+        root.appendChild(card);
+
+        const notesEl = card.querySelector('[data-role="notes"]');
+        notesEl.addEventListener("input", () => {
+          state.get(t.id).notes = notesEl.value;
+        });
+
+        card.querySelector('[data-role="run"]').addEventListener("click", () => runOne(t.id));
+
+        const starEls = card.querySelectorAll(".star");
+        starEls.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (!starsEnabled) return;
+            const n = Number(btn.dataset.star);
+            const st = state.get(t.id);
+            st.rating = st.rating === n ? 0 : n;
+            updateCard(t.id);
+          });
+        });
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/'/g, "&#39;");
+    }
+
+    function updateCard(id) {
+      const t = TESTS.find((x) => x.id === id);
+      if (!t) return;
+      const s = state.get(id);
+      const card = document.querySelector(`.card[data-id="${id}"]`);
+      if (!card) return;
+
+      const spinner = card.querySelector('[data-role="spinner"]');
+      const out = card.querySelector('[data-role="output"]');
+      const statusEl = card.querySelector('[data-role="status"]');
+      const starsWrap = card.querySelector('[data-role="stars"]');
+
+      spinner.classList.toggle("hidden", s.status !== "RUNNING");
+      out.textContent = s.output || "";
+      out.classList.toggle("error", s.isError);
+      statusEl.textContent = s.status;
+      statusEl.className = "status-badge status-" + s.status;
+
+      const starsEnabled = s.status === "DONE" || s.status === "ERROR";
+      starsWrap.className = "stars" + (starsEnabled ? " enabled" : "");
+
+      const starBtns = card.querySelectorAll(".star");
+      starBtns.forEach((btn, idx) => {
+        const n = idx + 1;
+        btn.classList.toggle("active", s.rating >= n);
+      });
+
+      const notesEl = card.querySelector('[data-role="notes"]');
+      if (notesEl && document.activeElement !== notesEl) {
+        notesEl.value = s.notes;
+      }
+    }
+
+    async function runTest(id) {
+      const t = TESTS.find((x) => x.id === id);
+      if (!t) return;
+      const s = state.get(id);
+      s.status = "RUNNING";
+      s.output = "";
+      s.isError = false;
+      s.duration_ms = null;
+      s.completedAt = null;
+      updateCard(id);
+
+      const started = Date.now();
+      try {
+        const res = await fetch("/api/ai/rewrite-my-words", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: t.input, language: t.language }),
+        });
+        const data = await res.json().catch(() => ({}));
+        const elapsed = Date.now() - started;
+        s.duration_ms = elapsed;
+        s.completedAt = new Date().toISOString();
+
+        if (!res.ok) {
+          s.status = "ERROR";
+          s.output = data.error || "HTTP " + res.status;
+          s.isError = true;
+        } else {
+          s.status = "DONE";
+          s.output = data.text || "";
+          s.isError = false;
+        }
+      } catch (err) {
+        s.duration_ms = Date.now() - started;
+        s.completedAt = new Date().toISOString();
+        s.status = "ERROR";
+        s.output = err.message || "Network error";
+        s.isError = true;
+      }
+      updateCard(id);
+    }
+
+    function runOne(id) {
+      runTest(id);
+    }
+
+    function runAll() {
+      const btn = document.getElementById("run-all");
+      btn.disabled = true;
+      Promise.all(TESTS.map((t) => runTest(t.id))).finally(() => {
+        btn.disabled = false;
+      });
+    }
+
+    document.getElementById("run-all").addEventListener("click", runAll);
+
+    document.getElementById("export-btn").addEventListener("click", () => {
+      const rows = [];
+      TESTS.forEach((t) => {
+        const s = state.get(t.id);
+        if (!s.output || String(s.output).trim() === "") {
+          return;
+        }
+        rows.push({
+          id: t.id,
+          label: t.label,
+          language: t.language,
+          input: t.input,
+          output: s.output,
+          rating: s.rating,
+          notes: s.notes || "",
+          duration_ms: s.duration_ms != null ? s.duration_ms : 0,
+          timestamp: s.completedAt || new Date().toISOString(),
+        });
+      });
+
+      const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `rewrite-test-results-${ts}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    initState();
+    renderCards();
+  </script>
+</body>
+</html>
