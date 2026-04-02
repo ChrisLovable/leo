@@ -547,8 +547,8 @@ body {
   top: 8px;
   right: 8px;
   z-index: 5;
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   margin: 0;
   border: none;
@@ -560,7 +560,7 @@ body {
   font-family: "Libre Baskerville", Georgia, serif;
   font-style: italic;
   font-weight: 400;
-  font-size: 1.05rem;
+  font-size: 1.19rem;
   line-height: 1;
   color: #ffffff;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
@@ -586,17 +586,142 @@ body {
     0 4px 8px rgba(0, 0, 0, 0.45);
 }
 
-.info-wa-logo {
-  position: absolute;
-  top: auto;
-  bottom: 8px;
-  right: 8px;
+.textbox-actions-card {
+  margin-top: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-evenly;
+  gap: 0;
+  padding: 0 6px 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+.textbox-action-item {
+  display: grid;
+  grid-template-rows: auto;
+  align-items: center;
+  justify-items: center;
+  row-gap: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  border: none;
+  height: auto;
+  padding: 0 4px 0;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.92);
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-weight: 700;
+  font-size: 0.68rem;
+  white-space: nowrap;
+  border-radius: 12px;
+  transition: background 0.15s ease, transform 0.08s ease;
+}
+
+.textbox-action-label {
+  display: none;
+}
+
+.textbox-action-item:active {
+  transform: translateY(1px);
+}
+
+.textbox-action-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.textbox-action-icon {
+  width: 56px;
+  height: 56px;
+  display: block;
+  object-fit: contain;
+  image-rendering: auto;
+  flex: 0 0 56px;
+  z-index: 0;
+  margin-bottom: -4px;
+}
+
+.textbox-action-item[data-action="clear"] .textbox-action-icon {
+  transform: scale(1.1);
+  transform-origin: center bottom;
+  margin-bottom: -7px;
+}
+
+.textbox-action-item[data-action="paste"] .textbox-action-icon {
+  transform: scale(1.05);
+  transform-origin: center bottom;
+  margin-bottom: -5px;
+}
+
+.broom-logo.info-broom-logo {
   z-index: 5;
-  width: 30px;
-  height: 30px;
-  opacity: 0.95;
-  pointer-events: none;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+  width: 46px !important;
+  height: 46px !important;
+  min-width: 46px !important;
+  min-height: 46px !important;
+  border: none;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  background: transparent url("/broom.png") center/100% 100% no-repeat;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.info-ball-btn.info-image-btn {
+  z-index: 5;
+  width: 46px !important;
+  height: 46px !important;
+  min-width: 46px !important;
+  min-height: 46px !important;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.info-ball-btn.info-image-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.icon-btn {
+  position: absolute;
+  bottom: 8px;
+  z-index: 5;
+  width: 46px !important;
+  height: 46px !important;
+  min-width: 46px !important;
+  min-height: 46px !important;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  border-radius: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.info-copy-logo {
+  background-image: url("/copy.png");
+}
+
+.info-paste-logo {
+  background-image: url("/paste.png");
 }
 
 @keyframes info-btn-intro-pulse {
@@ -897,6 +1022,36 @@ body {
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
+}
+
+.write-type-section {
+  margin-bottom: var(--btn-section-spacer);
+}
+
+.write-type-title {
+  margin: 6px 0 10px;
+  text-align: center;
+  color: #ffffff;
+  font-family: "Fredoka One", system-ui, sans-serif;
+  font-size: 0.95rem;
+  letter-spacing: 0.01em;
+}
+
+.write-type-toggle-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: calc(var(--btn-stack-gap-x) + 8px);
+  width: 100%;
+  margin: 0 0 var(--btn-stack-gap-y);
+}
+
+.write-type-toggle {
+  width: 100%;
+}
+
+.write-type-section .btn-grid {
+  gap: calc(var(--btn-stack-gap-y) + 8px) calc(var(--btn-stack-gap-x) + 8px);
+  margin-bottom: var(--btn-stack-gap-y);
 }
 
 .btn-grid .btn.action-wide {

@@ -294,6 +294,68 @@ function renderAdminStats(stats) {
   if (!adminStatsList) {
     return;
   }
+  const hist = stats.historical || {};
+  const enabled = Boolean(hist.enabled);
+  const totals = hist.totals || {};
+  const last30 = hist.last30 || {};
+  const byRoute = hist.byRoute || {};
+
+  const usageCards = enabled
+    ? `
+    <section class="admin-section">
+      <h3>Gebruik (histories)</h3>
+      <div class="admin-average-card">
+        <span>Totale treffers</span>
+        <strong>${escapeHtml(String(totals.hits ?? "—"))}</strong>
+      </div>
+      <div class="admin-average-card">
+        <span>Unieke gebruikers (daaglikse som)</span>
+        <strong>${escapeHtml(String(totals.unique_visitors ?? "—"))}</strong>
+      </div>
+      <div class="admin-average-card">
+        <span>OpenAI versoeke</span>
+        <strong>${escapeHtml(String(totals.openai_requests ?? "—"))}</strong>
+      </div>
+      <div class="admin-average-card">
+        <span>OpenAI tokens</span>
+        <strong>${escapeHtml(String(totals.openai_tokens ?? "—"))}</strong>
+      </div>
+      <div class="admin-average-card">
+        <span>ElevenLabs versoeke</span>
+        <strong>${escapeHtml(String(totals.elevenlabs_requests ?? "—"))}</strong>
+      </div>
+      <div class="admin-average-card">
+        <span>ElevenLabs klank (MB)</span>
+        <strong>${escapeHtml(String(totals.elevenlabs_audio_mb ?? "—"))}</strong>
+      </div>
+      <div class="admin-average-card">
+        <span>Laaste 30 dae: treffers</span>
+        <strong>${escapeHtml(String(last30.hits ?? "—"))}</strong>
+      </div>
+      <div class="admin-average-card">
+        <span>Laaste 30 dae: unieke (daaglikse som)</span>
+        <strong>${escapeHtml(String(last30.unique_visitors ?? "—"))}</strong>
+      </div>
+    </section>
+    <section class="admin-section">
+      <h3>API breekdown (totale)</h3>
+      <div class="admin-bars">
+        ${Object.keys(byRoute)
+          .sort()
+          .map((k) => {
+            const row = byRoute[k] || {};
+            return `<div class="admin-bar-row"><span>${escapeHtml(k)}</span><div class="admin-bar"><i style="width:100%"></i></div><strong>${escapeHtml(String(row.hits ?? 0))}</strong></div>`;
+          })
+          .join("")}
+      </div>
+    </section>
+  `
+    : `
+    <section class="admin-section">
+      <h3>Gebruik (histories)</h3>
+      <article class="admin-comment-card admin-freeform-unavailable">${escapeHtml(String(hist.reason || "Supabase statistiek nie beskikbaar nie."))}</article>
+    </section>
+  `;
   const partner = stats.partnerFooterClicks || {};
   let partnerClickDisplay = "—";
   if (partner.enabled && typeof partner.total === "number") {
@@ -363,6 +425,7 @@ function renderAdminStats(stats) {
   }
 
   adminStatsList.innerHTML = `
+    ${usageCards}
     <section class="admin-section">
       <h3>myAIpartner skakel (logo)</h3>
       <div class="admin-average-card">
@@ -470,13 +533,13 @@ function animateInfoButtonOnOpen() {
   if (sessionStorage.getItem("dikta_tor_info_btn_intro_v1") === "1") return;
   sessionStorage.setItem("dikta_tor_info_btn_intro_v1", "1");
 
-  const originalText = appInfoBtn.textContent;
+  const originalHtml = appInfoBtn.innerHTML;
   appInfoBtn.textContent = "Lees hier as jy nog nie het";
   appInfoBtn.classList.add("info-btn-intro");
 
   window.setTimeout(() => {
     appInfoBtn.classList.remove("info-btn-intro");
-    appInfoBtn.textContent = originalText || "i";
+    appInfoBtn.innerHTML = originalHtml || "i";
   }, 2700);
 }
 
@@ -1001,6 +1064,10 @@ function bindGenericButtons() {
         await copyFrom(target);
         return;
       }
+      if (action === "paste") {
+        await pasteTo(target);
+        return;
+      }
       if (action === "whatsapp") {
         await sendToWhatsapp(target);
         return;
@@ -1033,6 +1100,85 @@ function bindGenericButtons() {
 }
 
 function bindAiButtons() {
+  const writeTypeWhatsappBtn = document.getElementById("write-type-whatsapp");
+  const writeTypeEmailBtn = document.getElementById("write-type-email");
+  const writeTypeLetterBtn = document.getElementById("write-type-letter");
+  const makeTidyBtn = document.getElementById("make-tidy-btn");
+  const rewriteProBtn = document.getElementById("rewrite-pro-btn");
+
+  async function runWriteForMe(type, btn) {
+    const source = readInputValue("diktafoon-text").trim();
+    if (!source) {
+      showToast(t("addTextFirst"));
+      return;
+    }
+
+    // Disable the trio while running so the UI mirrors other actions.
+    const trio = [writeTypeWhatsappBtn, writeTypeEmailBtn, writeTypeLetterBtn].filter(Boolean);
+    trio.forEach((b) => {
+      b.disabled = true;
+      b.classList.toggle("is-latched", b === btn);
+    });
+
+    setBusy(t("writingEmail"));
+    try {
+      console.log("Skryf vir my click writeType:", type);
+
+      const mapped = type === "whatsapp" ? "whatsapp" : type === "brief" ? "letter" : "email";
+      const out = await writeEmailFromText(source, language, mapped);
+      setInputValue("diktafoon-text", out);
+      showToast(t("emailReady"));
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      trio.forEach((b) => {
+        b.disabled = false;
+        b.classList.remove("is-latched");
+      });
+      setReady();
+    }
+  }
+
+  writeTypeWhatsappBtn?.addEventListener("click", () => runWriteForMe("whatsapp", writeTypeWhatsappBtn));
+  writeTypeEmailBtn?.addEventListener("click", () => runWriteForMe("epos", writeTypeEmailBtn));
+  writeTypeLetterBtn?.addEventListener("click", () => runWriteForMe("brief", writeTypeLetterBtn));
+
+  makeTidyBtn?.addEventListener("click", async () => {
+    const source = readInputValue("diktafoon-text").trim();
+    if (!source) {
+      showToast(t("addTextFirst"));
+      return;
+    }
+    setBusy(t("rewritingMyWords"));
+    try {
+      const rewritten = await rewriteMyWordsText(source, language);
+      setInputValue("diktafoon-text", rewritten);
+      showToast(t("rewrittenMyWordsDone"));
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setReady();
+    }
+  });
+
+  rewriteProBtn?.addEventListener("click", async () => {
+    const source = readInputValue("diktafoon-text").trim();
+    if (!source) {
+      showToast(t("addTextFirst"));
+      return;
+    }
+    setBusy(t("rewritingBestChoice"));
+    try {
+      const rewritten = await rewriteBestChoiceText(source, language);
+      setInputValue("diktafoon-text", rewritten);
+      showToast(t("rewrittenBestChoiceDone"));
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setReady();
+    }
+  });
+
   rewriteMyWordsBtn?.addEventListener("click", async () => {
     const source = readInputValue("diktafoon-text").trim();
     if (!source) {
@@ -1097,7 +1243,7 @@ function bindAiButtons() {
     }
     setBusy(t("writingEmail"));
     try {
-      const email = await writeEmailFromText(text, language);
+      const email = await writeEmailFromText(text, language, "email");
       setInputValue("epos-output", email);
       showToast(t("emailReady"));
     } catch (error) {
@@ -1567,6 +1713,24 @@ async function copyFrom(id) {
     await navigator.clipboard.writeText(text);
     showToast(t("copied"));
   } catch (_error) {
+    showToast(t("copyFailed"));
+  }
+}
+
+async function pasteTo(id) {
+  const target = getInputById(id);
+  if (!target) return;
+  try {
+    const pastedText = await navigator.clipboard.readText();
+    if (!pastedText) {
+      showToast(t("addTextFirst"));
+      return;
+    }
+    const next = target.value ? `${target.value}\n${pastedText}` : pastedText;
+    setInputValue(id, next);
+    updateClearButtonStates();
+    showToast(t("textAdded"));
+  } catch (err) {
     showToast(t("copyFailed"));
   }
 }

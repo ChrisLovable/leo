@@ -6,6 +6,7 @@
 require("dotenv").config();
 const express = require("express");
 const path = require("path");
+const crypto = require("crypto");
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -32,17 +33,114 @@ const usageStats = {
   openAiTokens: 0,
   elevenLabsRequests: 0,
   elevenLabsAudioBytes: 0,
+  apiRouteCounts: {
+    health: 0,
+    config: 0,
+    transcribe: 0,
+    aiEmail: 0,
+    aiAnswer: 0,
+    aiRefine: 0,
+    aiRewriteMyWords: 0,
+    aiRewriteBestChoice: 0,
+    feedback: 0,
+    feedbackFreeform: 0,
+    trackPartnerLink: 0,
+    adminStats: 0,
+  },
 };
+
+function getSupabaseHeaders(extra = {}) {
+  return {
+    apikey: SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+    "Content-Type": "application/json",
+    ...extra,
+  };
+}
+
+function hashVisitorId(ip, ua) {
+  const raw = `${ip}|${ua}`;
+  return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32);
+}
+
+function mapPathToRouteKey(pathname) {
+  if (pathname === "/api/transcribe") return "transcribe";
+  if (pathname === "/api/ai/email") return "ai_email";
+  if (pathname === "/api/ai/answer") return "ai_answer";
+  if (pathname === "/api/ai/refine") return "ai_refine";
+  if (pathname === "/api/ai/rewrite-my-words") return "ai_rewrite_my_words";
+  if (pathname === "/api/ai/rewrite-best-choice") return "ai_rewrite_best_choice";
+  if (pathname === "/api/feedback") return "feedback";
+  if (pathname === "/api/feedback/freeform") return "feedback_freeform";
+  if (pathname === "/api/track/partner-link") return "track_partner_link";
+  return null;
+}
+
+async function logUsageHitToSupabase(routeKey, visitorId) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !routeKey || !visitorId) return;
+  const base = SUPABASE_URL.replace(/\/+$/, "");
+  const endpoint = `${base}/rest/v1/rpc/dikta_log_usage_hit`;
+  try {
+    await fetch(endpoint, {
+      method: "POST",
+      headers: getSupabaseHeaders(),
+      body: JSON.stringify({ route_key: routeKey, visitor_id: visitorId }),
+    });
+  } catch {
+    // ignore logging failures
+  }
+}
+
+async function logAiUsageToSupabase(routeKey, deltas) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !routeKey) return;
+  const base = SUPABASE_URL.replace(/\/+$/, "");
+  const endpoint = `${base}/rest/v1/rpc/dikta_log_ai_usage`;
+  const payload = {
+    route_key: routeKey,
+    openai_requests_inc: Number(deltas?.openai_requests_inc || 0),
+    openai_tokens_inc: Number(deltas?.openai_tokens_inc || 0),
+    elevenlabs_requests_inc: Number(deltas?.elevenlabs_requests_inc || 0),
+    elevenlabs_audio_bytes_inc: Number(deltas?.elevenlabs_audio_bytes_inc || 0),
+  };
+  try {
+    await fetch(endpoint, {
+      method: "POST",
+      headers: getSupabaseHeaders(),
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // ignore logging failures
+  }
+}
 
 app.use((req, _res, next) => {
   usageStats.totalHttpRequests += 1;
   if (req.path.startsWith("/api/")) {
     usageStats.totalApiRequests += 1;
   }
+  // Per-endpoint counters (best-effort; only for this process uptime).
+  if (req.path === "/api/health") usageStats.apiRouteCounts.health += 1;
+  else if (req.path === "/api/config") usageStats.apiRouteCounts.config += 1;
+  else if (req.path === "/api/transcribe") usageStats.apiRouteCounts.transcribe += 1;
+  else if (req.path === "/api/ai/email") usageStats.apiRouteCounts.aiEmail += 1;
+  else if (req.path === "/api/ai/answer") usageStats.apiRouteCounts.aiAnswer += 1;
+  else if (req.path === "/api/ai/refine") usageStats.apiRouteCounts.aiRefine += 1;
+  else if (req.path === "/api/ai/rewrite-my-words") usageStats.apiRouteCounts.aiRewriteMyWords += 1;
+  else if (req.path === "/api/ai/rewrite-best-choice") usageStats.apiRouteCounts.aiRewriteBestChoice += 1;
+  else if (req.path === "/api/feedback") usageStats.apiRouteCounts.feedback += 1;
+  else if (req.path === "/api/feedback/freeform") usageStats.apiRouteCounts.feedbackFreeform += 1;
+  else if (req.path === "/api/track/partner-link") usageStats.apiRouteCounts.trackPartnerLink += 1;
+  else if (req.path === "/api/admin/stats") usageStats.apiRouteCounts.adminStats += 1;
   const forwardedIp = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
   const ip = forwardedIp || req.ip || "unknown";
   const ua = String(req.headers["user-agent"] || "unknown");
   usageStats.uniqueVisitors.add(`${ip}|${ua.slice(0, 120)}`);
+
+  const routeKey = mapPathToRouteKey(req.path);
+  if (routeKey) {
+    const visitorId = hashVisitorId(ip, ua);
+    void logUsageHitToSupabase(routeKey, visitorId);
+  }
   next();
 });
 
@@ -111,15 +209,21 @@ app.get("/api/admin/stats", async (req, res) => {
   const uptimeMinutes = Math.max(1, Math.floor((Date.now() - bootedAtMs) / 60000));
   const feedback = await loadSupabaseFeedbackAnalytics();
   const partnerFooterClicks = await loadPartnerFooterClickCount();
+  const historical = await loadSupabaseUsageAnalytics();
   return res.json({
     uptimeMinutes,
-    uniqueUsersEstimate: usageStats.uniqueVisitors.size,
-    totalHttpRequests: usageStats.totalHttpRequests,
-    totalApiRequests: usageStats.totalApiRequests,
-    openAiRequests: usageStats.openAiRequests,
-    openAiTotalTokens: usageStats.openAiTokens,
-    elevenLabsRequests: usageStats.elevenLabsRequests,
-    elevenLabsAudioMb: Number((usageStats.elevenLabsAudioBytes / (1024 * 1024)).toFixed(2)),
+    // Session (process-uptime) stats kept for debugging.
+    session: {
+      uniqueUsersEstimate: usageStats.uniqueVisitors.size,
+      totalHttpRequests: usageStats.totalHttpRequests,
+      totalApiRequests: usageStats.totalApiRequests,
+      openAiRequests: usageStats.openAiRequests,
+      openAiTotalTokens: usageStats.openAiTokens,
+      elevenLabsRequests: usageStats.elevenLabsRequests,
+      elevenLabsAudioMb: Number((usageStats.elevenLabsAudioBytes / (1024 * 1024)).toFixed(2)),
+      apiRouteCounts: usageStats.apiRouteCounts,
+    },
+    historical,
     feedback,
     partnerFooterClicks,
   });
@@ -261,6 +365,10 @@ app.post("/api/transcribe", async (req, res) => {
     const text = await transcribeElevenLabs(audioBuffer, mimeType);
     usageStats.elevenLabsRequests += 1;
     usageStats.elevenLabsAudioBytes += audioBuffer.length;
+    void logAiUsageToSupabase("transcribe", {
+      elevenlabs_requests_inc: 1,
+      elevenlabs_audio_bytes_inc: audioBuffer.length,
+    });
     console.log(
       JSON.stringify({
         diktaTor: "elevenlabs_stt",
@@ -276,13 +384,13 @@ app.post("/api/transcribe", async (req, res) => {
 
 app.post("/api/ai/email", async (req, res) => {
   try {
-    const { text, language = "af" } = req.body || {};
+    const { text, language = "af", type = "email" } = req.body || {};
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
-    const systemPrompt = getEmailSystemPrompt(language);
+    const systemPrompt = getEmailSystemPrompt(language, type);
     const userPrompt = `Raw notes/input:\n${text}`;
-    const responseText = await runOpenAi(systemPrompt, userPrompt);
+    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_email");
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Email generation failed." });
@@ -297,7 +405,7 @@ app.post("/api/ai/answer", async (req, res) => {
     }
     const systemPrompt = getAnswerSystemPrompt(language);
     const userPrompt = `Context:\n<<<CONTEXT>>>\n${contextText}\n<<<END_CONTEXT>>>\n\nQuestion:\n<<<QUESTION>>>\n${questionText}\n<<<END_QUESTION>>>`;
-    const responseText = await runOpenAi(systemPrompt, userPrompt);
+    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_answer");
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Answer generation failed." });
@@ -312,7 +420,7 @@ app.post("/api/ai/refine", async (req, res) => {
     }
     const systemPrompt = getRefineSystemPrompt(language);
     const userPrompt = `Text to refine:\n${answerText}`;
-    const responseText = await runOpenAi(systemPrompt, userPrompt);
+    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_refine");
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Refine failed." });
@@ -327,7 +435,7 @@ app.post("/api/ai/rewrite-my-words", async (req, res) => {
     }
     const systemPrompt = getRewriteMyWordsPrompt(language);
     const userPrompt = `Received text:\n${text}`;
-    const responseText = await runOpenAi(systemPrompt, userPrompt);
+    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_rewrite_my_words");
     return res.json({ text: responseText });
   } catch (error) {
     const msg = error.message || "Rewrite failed.";
@@ -346,7 +454,7 @@ app.post("/api/ai/rewrite-best-choice", async (req, res) => {
     }
     const systemPrompt = getRewriteBestChoicePrompt(language);
     const userPrompt = `Received text:\n${text}`;
-    const responseText = await runOpenAi(systemPrompt, userPrompt);
+    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_rewrite_best_choice");
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Best-choice rewrite failed." });
@@ -398,8 +506,61 @@ function getResponseLanguageInstruction(language) {
   return "Respond only in English. Do not switch languages unless required for fixed names/brands.";
 }
 
-function getEmailSystemPrompt(language) {
+function getEmailSystemPrompt(language, type = "email") {
   const languageRule = getResponseLanguageInstruction(language);
+  const normalizedType = type === "whatsapp" || type === "letter" || type === "email" ? type : "email";
+
+  if (normalizedType === "whatsapp") {
+    return [
+      "Die gebruiker het gedikteer: \"{input}\"",
+      "BELANGRIK: Behandel die invoer altyd as 'n INSTRUKSIE aan jou (die assistent), nie as die finale boodskap nie.",
+      "Aanvaar vir alle gevalle dat die gebruiker vir jou sê wat om te skryf.",
+      "Skryf dan die finale WhatsApp-boodskap wat die gebruiker direk aan die betrokke persoon sal stuur — asof die gebruiker self tik.",
+      "As die invoer iets soos 'vra my broer ...' sê, moet die uitset direk aan die broer gerig wees (bv. 'Hey, kan jy ...'), nie 'Kan jy vir my broer vra ...' nie.",
+      "VERBODE in die finale uitset: frases soos 'vra vir', 'vra my', 'kan jy vir my ... vra'.",
+      "Skakel altyd instruksie-vorm om na direkte ontvanger-vorm.",
+      "Voorbeeld: inset 'vra my broer om die aansoekvorm te bring' -> uitset 'Hey, kan jy vir my die aansoekvorm bring?'",
+      "Voorbeeld: inset 'kan jy my ma vra om my te bel' -> uitset 'Hey, kan jy my asseblief bel?'",
+      "Skryf in direkte aanspreekvorm aan die ontvanger (bv. 'jy', 'kan jy').",
+      "Informele, direkte toon.",
+      "Hou dit by EEN kort sin, tensy absoluut nodig.",
+      "Moenie beleefde byvoegings skep nie (bv. 'Sal dit waardeer', 'Dankie', 'Laat weet').",
+      "Geen emoji.",
+      "Begin verkieslik met 'Hey,' as dit natuurlik pas.",
+      "Taal: ooreenstemmend met die invoer.",
+      "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
+    ].join(" ");
+  }
+
+  if (normalizedType === "letter") {
+    if (language === "af") {
+      return [
+        "Jy is 'n senior skryfassistent vir formele briewe.",
+        languageRule,
+        "Skryf 'n formele brief (nie 'n e-pos nie).",
+        "Sluit hierdie plekhouers in:",
+        "[Datum]",
+        "[Adres]",
+        "Gebruik 'n formele aanhef en afsluiting.",
+        "Hou dit meer gestruktureerd as 'n e-pos.",
+        "Moenie feite byvoeg wat nie in die inset is nie; gebruik neutrale bewoording as iets ontbreek.",
+        "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
+      ].join(" ");
+    }
+    return [
+      "You are a senior writing assistant for formal letters.",
+      languageRule,
+      "Write a formal letter (not an email).",
+      "Include these placeholders:",
+      "[Date]",
+      "[Address]",
+      "Use a formal salutation and closing.",
+      "More structured than an email.",
+      "Do not invent facts not present in the input; use neutral phrasing when details are missing.",
+      "No markdown, no code fences, no wrapping quotes around the full response.",
+    ].join(" ");
+  }
+
   if (language === "af") {
     return [
       "Jy is 'n senior skryfassistent vir besigheidseposse.",
@@ -543,13 +704,13 @@ function parseRetryAfterSeconds(headerValue) {
   return 0;
 }
 
-async function runOpenAi(systemPrompt, userPrompt) {
+async function runOpenAi(systemPrompt, userPrompt, routeKeyForStats = null) {
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
     throw new Error("Missing OPENAI_API_KEY");
   }
 
-  const run = openAiQueueTail.then(() => runOpenAiInner(key, systemPrompt, userPrompt));
+  const run = openAiQueueTail.then(() => runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats));
   openAiQueueTail = run.catch(() => {}).finally(async () => {
     if (OPENAI_MIN_GAP_MS > 0) {
       await sleep(OPENAI_MIN_GAP_MS);
@@ -558,7 +719,7 @@ async function runOpenAi(systemPrompt, userPrompt) {
   return run;
 }
 
-async function runOpenAiInner(key, systemPrompt, userPrompt) {
+async function runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats = null) {
   const modelsToTry = Array.from(new Set(OPENAI_MODEL_FALLBACKS.filter(Boolean)));
   let lastError = "Unknown OpenAI failure";
 
@@ -620,6 +781,12 @@ async function runOpenAiInner(key, systemPrompt, userPrompt) {
       if (usage && typeof usage === "object") {
         usageStats.openAiRequests += 1;
         usageStats.openAiTokens += Number(usage.total_tokens || 0);
+        if (routeKeyForStats) {
+          void logAiUsageToSupabase(routeKeyForStats, {
+            openai_requests_inc: 1,
+            openai_tokens_inc: Number(usage.total_tokens || 0),
+          });
+        }
         console.log(
           JSON.stringify({
             diktaTor: "openai_usage",
@@ -770,6 +937,109 @@ async function loadSupabaseFeedbackAnalytics() {
     };
   } catch (error) {
     return { enabled: false, reason: error.message || "Onbekende Supabase fout" };
+  }
+}
+
+async function loadSupabaseUsageAnalytics() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    return { enabled: false, reason: "Supabase env vars ontbreek" };
+  }
+  try {
+    const base = SUPABASE_URL.replace(/\/+$/, "");
+    const headers = {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+    };
+
+    // Totals (all time)
+    const totalsUrl =
+      `${base}/rest/v1/dikta_usage_daily?select=route_key,hits,unique_visitors,openai_requests,openai_tokens,` +
+      `elevenlabs_requests,elevenlabs_audio_bytes`;
+    const totalsRes = await fetch(totalsUrl, { headers });
+    if (!totalsRes.ok) {
+      const raw = await totalsRes.text();
+      return { enabled: false, reason: `Supabase fout: ${totalsRes.status} ${raw.slice(0, 160)}` };
+    }
+    const rows = await totalsRes.json();
+    const byRoute = {};
+    let totalHits = 0;
+    let totalUnique = 0;
+    let openaiReq = 0;
+    let openaiTokens = 0;
+    let elReq = 0;
+    let elAudioBytes = 0;
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      const k = String(r?.route_key || "unknown");
+      const hits = Number(r?.hits || 0);
+      const uniq = Number(r?.unique_visitors || 0);
+      const oreq = Number(r?.openai_requests || 0);
+      const otok = Number(r?.openai_tokens || 0);
+      const ereq = Number(r?.elevenlabs_requests || 0);
+      const eby = Number(r?.elevenlabs_audio_bytes || 0);
+      if (!byRoute[k]) {
+        byRoute[k] = { hits: 0, unique_visitors: 0, openai_requests: 0, openai_tokens: 0, elevenlabs_requests: 0, elevenlabs_audio_bytes: 0 };
+      }
+      byRoute[k].hits += hits;
+      byRoute[k].unique_visitors += uniq;
+      byRoute[k].openai_requests += oreq;
+      byRoute[k].openai_tokens += otok;
+      byRoute[k].elevenlabs_requests += ereq;
+      byRoute[k].elevenlabs_audio_bytes += eby;
+      totalHits += hits;
+      totalUnique += uniq;
+      openaiReq += oreq;
+      openaiTokens += otok;
+      elReq += ereq;
+      elAudioBytes += eby;
+    });
+
+    // Last 30 days totals (approx; sums daily unique_visitors)
+    const last30Url =
+      `${base}/rest/v1/dikta_usage_daily?select=day,route_key,hits,unique_visitors,openai_requests,openai_tokens,` +
+      `elevenlabs_requests,elevenlabs_audio_bytes&day=gte.${new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10)}`;
+    const last30Res = await fetch(last30Url, { headers });
+    let last30 = null;
+    if (last30Res.ok) {
+      const lastRows = await last30Res.json();
+      const agg = {
+        hits: 0,
+        unique_visitors: 0,
+        openai_requests: 0,
+        openai_tokens: 0,
+        elevenlabs_requests: 0,
+        elevenlabs_audio_bytes: 0,
+      };
+      (Array.isArray(lastRows) ? lastRows : []).forEach((r) => {
+        agg.hits += Number(r?.hits || 0);
+        agg.unique_visitors += Number(r?.unique_visitors || 0);
+        agg.openai_requests += Number(r?.openai_requests || 0);
+        agg.openai_tokens += Number(r?.openai_tokens || 0);
+        agg.elevenlabs_requests += Number(r?.elevenlabs_requests || 0);
+        agg.elevenlabs_audio_bytes += Number(r?.elevenlabs_audio_bytes || 0);
+      });
+      last30 = agg;
+    }
+
+    return {
+      enabled: true,
+      totals: {
+        hits: totalHits,
+        unique_visitors: totalUnique,
+        openai_requests: openaiReq,
+        openai_tokens: openaiTokens,
+        elevenlabs_requests: elReq,
+        elevenlabs_audio_mb: Number((elAudioBytes / (1024 * 1024)).toFixed(2)),
+      },
+      last30: last30
+        ? {
+            ...last30,
+            elevenlabs_audio_mb: Number((last30.elevenlabs_audio_bytes / (1024 * 1024)).toFixed(2)),
+          }
+        : null,
+      byRoute,
+    };
+  } catch (error) {
+    return { enabled: false, reason: error.message || "Onbekende fout" };
   }
 }
 

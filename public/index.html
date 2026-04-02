@@ -29,8 +29,32 @@
         </div>
         <div class="hero-input-wrap input-record-shell" style="margin-top:10px;">
           <textarea id="diktafoon-text" class="input-box" placeholder="Tik of praat jou hart uit..." data-i18n-placeholder="dictationPlaceholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>
-          <span class="wa-logo info-wa-logo" aria-hidden="true"></span>
-          <button type="button" class="info-ball-btn" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">i</button>
+          <div class="textbox-actions-card" aria-label="Teks aksies">
+            <button type="button" class="textbox-action-item" data-action="whatsapp" data-target="diktafoon-text" aria-label="Kopieer na WhatsApp">
+              <span class="textbox-action-label">WhatsApp</span>
+              <img class="textbox-action-icon" src="/walogo1.png" alt="" />
+            </button>
+            <button type="button" class="textbox-action-item" data-action="copy" data-target="diktafoon-text" aria-label="Kopieer teks">
+              <span class="textbox-action-label">Kopieer</span>
+              <img class="textbox-action-icon" src="/copy.png" alt="" />
+            </button>
+            <button type="button" class="textbox-action-item" data-action="paste" data-target="diktafoon-text" aria-label="Plak teks">
+              <span class="textbox-action-label">Plak</span>
+              <img class="textbox-action-icon" src="/paste.png" alt="" />
+            </button>
+            <button type="button" class="textbox-action-item" data-action="clear" data-target="diktafoon-text" aria-label="Vee teks uit">
+              <span class="textbox-action-label">Vee uit</span>
+              <img class="textbox-action-icon" src="/broom.png" alt="" />
+            </button>
+            <button type="button" class="textbox-action-item" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">
+              <span class="textbox-action-label">Info</span>
+              <img class="textbox-action-icon" src="/infologo.png" alt="" />
+            </button>
+            <button type="button" class="textbox-action-item" data-action="share-app" aria-label="Deel app">
+              <span class="textbox-action-label">Deel</span>
+              <img class="textbox-action-icon" src="/share.png" alt="" />
+            </button>
+          </div>
         </div>
         <div class="language-toggle" id="language-toggle" role="group" aria-label="Taal">
           <span class="lang-slider-thumb" id="lang-slider-thumb" aria-hidden="true"></span>
@@ -41,7 +65,7 @@
             English
           </button>
         </div>
-        <p class="phase-version">W-1-4</p>
+        <p class="phase-version">W-1-5</p>
         <p class="phase-note">Dikta-Tor is in toets fase. Maar jy kan aanhou dieselfe installasie gebruik. Dikta-Tor opdateer outomaties met nuwe weergawes.</p>
       </div>
       <button class="install-btn hidden" id="install-btn" type="button" data-i18n="installApp">
@@ -51,25 +75,17 @@
         <button class="btn primary" data-action="start" data-target="diktafoon-text" data-i18n="btnStart">Begin</button>
         <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>
       </div>
-      <div class="btn-grid">
-        <button class="btn" type="button" data-i18n="modeMyWords">Herskryf in<br />my woorde</button>
-        <button class="btn" type="button" data-i18n="modeBestChoice">Herskryf in<br />Dikta-Tor woorde</button>
-      </div>
-      <div class="btn-grid nav-actions">
-        <button class="btn" type="button" data-action="open-email" data-i18n="tabEmail">Skryf 'n epos</button>
-        <button class="btn" type="button" data-action="open-answer" data-i18n="tabAnswer">Antwoord 'n epos</button>
-      </div>
-      <div class="btn-grid">
-        <button class="btn danger" data-action="clear" data-target="diktafoon-text" data-i18n="btnClear">Vee uit</button>
-        <button class="btn" data-action="copy" data-target="diktafoon-text" data-i18n="btnCopy">Kopieer</button>
-      </div>
-      <div class="btn-grid">
-        <button class="btn" data-action="whatsapp" data-target="diktafoon-text" data-i18n="btnWhatsapp">
-          <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Kopieer na WhatsApp</span>
-        </button>
-        <button class="btn" data-action="share-app" data-i18n="btnShareAppWhatsapp">
-          <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Deel app</span>
-        </button>
+      <div class="write-type-section" aria-label="Skryf vir my">
+        <div class="write-type-toggle-row" role="group" aria-label="Skryf tipe">
+          <button type="button" class="btn write-type-toggle" id="write-type-whatsapp" data-write-type="whatsapp">WhatsApp</button>
+          <button type="button" class="btn write-type-toggle" id="write-type-email" data-write-type="epos">E-pos</button>
+          <button type="button" class="btn write-type-toggle" id="write-type-letter" data-write-type="brief">Brief</button>
+        </div>
+        <div class="btn-grid">
+          <button type="button" class="btn" id="make-tidy-btn">Herskryf my woorde</button>
+          <button type="button" class="btn" id="rewrite-pro-btn">Herskryf professioneel</button>
+        </div>
+        <button type="button" class="btn action-wide" data-action="open-answer">Antwoord 'n epos</button>
       </div>
       <div class="btn-grid feedback-main-row">
         <button class="btn feedback-main-btn" type="button" data-action="feedback" data-i18n="btnFeedback">Evalueer Dikta-Tor</button>

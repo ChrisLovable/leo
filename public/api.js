@@ -14,8 +14,8 @@ export async function transcribeAudio(audioBlob) {
   return data.text || "";
 }
 
-export async function writeEmailFromText(text, language) {
-  return runAiEndpoint("/api/ai/email", { text, language });
+export async function writeEmailFromText(text, language, type = "email") {
+  return runAiEndpoint("/api/ai/email", { text, language, type });
 }
 
 export async function getAnswerFromText(contextText, questionText, language) {
