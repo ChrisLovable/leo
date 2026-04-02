@@ -960,7 +960,14 @@ function stopRecording() {
     return;
   }
   if (useBrowserSpeechFallback && speechRecognition) {
-    speechRecognition.stop();
+    // Mark stopped before stop() so onend can tell user intent from silence-driven end.
+    recording = false;
+    try {
+      speechRecognition.stop();
+    } catch (_error) {
+      setRecorderButtonState(false);
+      setReady();
+    }
     return;
   }
   recording = false;
@@ -1006,7 +1013,15 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
     };
 
     speechRecognition.onerror = (event) => {
-      debug(`browser speech error: ${event?.error || "unknown"}`);
+      const err = event?.error || "unknown";
+      debug(`browser speech error: ${err}`);
+      // Silence / no input — session ends but user may still be dictating; onend will restart.
+      if (err === "no-speech") {
+        return;
+      }
+      if (err === "aborted") {
+        return;
+      }
       recording = false;
       setRecorderButtonState(false);
       setReady();
@@ -1014,9 +1029,28 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
 
     speechRecognition.onend = () => {
       debug("browser speech ended");
-      recording = false;
-      setRecorderButtonState(false);
-      setReady();
+      if (!recording) {
+        setRecorderButtonState(false);
+        setReady();
+        return;
+      }
+      // Browsers often end recognition after a quiet stretch even with continuous=true.
+      // Keep dictating until the user presses Stop.
+      const restartDelayMs = 80;
+      setTimeout(() => {
+        if (!recording || !speechRecognition) {
+          return;
+        }
+        try {
+          speechRecognition.start();
+          debug("browser speech restarted after pause");
+        } catch (error) {
+          debug(`browser speech restart failed: ${error?.message || "unknown error"}`);
+          recording = false;
+          setRecorderButtonState(false);
+          setReady();
+        }
+      }, restartDelayMs);
     };
   }
 
