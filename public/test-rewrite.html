@@ -18,14 +18,62 @@
       --muted: #888;
     }
     * { box-sizing: border-box; }
+    html {
+      overflow-x: hidden;
+      overflow-y: scroll !important;
+      -webkit-overflow-scrolling: touch;
+      height: auto !important;
+      max-height: none !important;
+    }
     body {
       margin: 0;
       min-height: 100vh;
+      height: auto !important;
+      max-height: none !important;
       font-family: "Inter", system-ui, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.45;
       padding: 24px 16px 48px;
+      padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+      overflow-x: hidden;
+      overflow-y: visible;
+      touch-action: pan-y pan-x pinch-zoom;
+    }
+    .harness-jump {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 0 0 20px;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      padding: 10px 0;
+      background: linear-gradient(180deg, var(--bg) 70%, transparent);
+    }
+    .jump-btn {
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--gold-dim);
+      background: #1a1a1a;
+      color: var(--gold);
+      cursor: pointer;
+    }
+    .jump-btn:hover {
+      background: rgba(212, 175, 55, 0.1);
+    }
+    .harness-h2 {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--gold);
+      margin: 28px 0 14px;
+      scroll-margin-top: 72px;
+    }
+    .harness-h2:first-of-type {
+      margin-top: 0;
     }
     .wrap {
       max-width: 1100px;
@@ -234,19 +282,112 @@
       padding-top: 24px;
       border-top: 1px solid var(--gold-dim);
     }
+    .version-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .version-row label {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--gold);
+    }
+    .version-row input {
+      font-family: inherit;
+      font-size: 0.88rem;
+      padding: 8px 12px;
+      border: 1px solid var(--gold-dim);
+      border-radius: 6px;
+      background: #0d0d0d;
+      color: var(--text);
+      min-width: 120px;
+    }
+    .previous-wrap {
+      margin-top: 12px;
+      margin-bottom: 4px;
+    }
+    .previous-wrap.is-empty {
+      display: none;
+    }
+    .previous-details {
+      border: 1px solid #333;
+      border-radius: 8px;
+      background: #0c0c0c;
+      padding: 0 12px 10px;
+    }
+    .previous-details summary {
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 10px 0;
+      list-style: none;
+    }
+    .previous-details summary::-webkit-details-marker {
+      display: none;
+    }
+    .previous-details summary::before {
+      content: "▸ ";
+      color: var(--gold);
+    }
+    .previous-details[open] summary::before {
+      content: "▾ ";
+    }
+    .previous-run-item {
+      border-top: 1px solid #222;
+      padding: 10px 0 12px;
+      font-size: 0.82rem;
+    }
+    .previous-run-item:first-of-type {
+      border-top: none;
+      padding-top: 0;
+    }
+    .previous-meta {
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .previous-meta span {
+      margin-right: 12px;
+    }
+    .previous-out {
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+      background: var(--panel-in);
+      border-radius: 6px;
+      padding: 10px;
+    }
+    .previous-out.error {
+      color: #f08080;
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
     <h1>Dikta-Tor — Rewrite Prompt Test Harness</h1>
+    <div class="version-row">
+      <label for="version-label">Version</label>
+      <input type="text" id="version-label" value="v1" autocomplete="off" spellcheck="false" />
+    </div>
     <button type="button" class="btn-gold" id="run-all">Run All Tests</button>
-    <div class="cards" id="cards"></div>
+    <nav class="harness-jump" aria-label="Jump to test section">
+      <button type="button" class="jump-btn" id="jump-af">↑ Tests 1–10 · Afrikaans (AF)</button>
+      <button type="button" class="jump-btn" id="jump-en">↓ Tests 11–20 · English (EN)</button>
+    </nav>
+    <h2 class="harness-h2" id="section-af">Tests 1–10 (Afrikaans target)</h2>
+    <div class="cards" id="cards-af"></div>
+    <h2 class="harness-h2" id="section-en">Tests 11–20 (English target)</h2>
+    <div class="cards" id="cards-en"></div>
     <div class="export-row">
       <button type="button" class="btn-gold" id="export-btn">Export Results</button>
     </div>
   </div>
 
   <script>
+    /** All harness cases: ids 1–10 → language "af" (cards under Tests 1–10); ids 11–20 → "en" (Tests 11–20). Run All uses every entry. */
     const TESTS = [
       {
         id: 1,
@@ -308,10 +449,80 @@
         language: "af",
         input: "dit is nou die derde keer dat hulle nie opdaag nie ek is moeg ek wil hê julle moet hierdie saak nou afhandel ons kan nie so aan gaan nie",
       },
+      {
+        id: 11,
+        label: "Afrikaans input — output expected in English",
+        language: "en",
+        input: "ek het gister die kliënt gesien en hy sê hy is nie tevrede met die kontrak nie hy wil hê ons moet dit hersien voor die einde van die week",
+      },
+      {
+        id: 12,
+        label: "Filler words — Afrikaans to English",
+        language: "en",
+        input: "uhm ja so ek dink uhm die vergadering moet uh verskuif word na uhm volgende week want hierdie week is ek nogal besig ja",
+      },
+      {
+        id: 13,
+        label: "Rambling — Afrikaans to English",
+        language: "en",
+        input: "ek wil die dokument stuur ek moet die dokument stuur voor vrydag want die kliënt wag vir die dokument en ons kan nie wag tot maandag nie want die kliënt het gesê vrydag",
+      },
+      {
+        id: 14,
+        label: "Code-switching to clean English",
+        language: "en",
+        input: "die client is nie happy met die proposal nie en hy wil 'n meeting schedule vir next week om dit te discuss",
+      },
+      {
+        id: 15,
+        label: "Spoken numbers — Afrikaans to English",
+        language: "en",
+        input: "die bedrag is twee honderd en vyftig duisend rand en dit moet betaal word binne veertien dae",
+      },
+      {
+        id: 16,
+        label: "Legal instruction — Afrikaans to English",
+        language: "en",
+        input: "sê vir die ander kant hulle moet die stukke voor vrydag by ons inhandig anders gaan ons hof toe",
+      },
+      {
+        id: 17,
+        label: "Short fragment — Afrikaans to English",
+        language: "en",
+        input: "vergadering verskuif na donderdag",
+      },
+      {
+        id: 18,
+        label: "Already English input — English output",
+        language: "en",
+        input: "the client called this morning and said he wants to cancel the agreement with immediate effect",
+      },
+      {
+        id: 19,
+        label: "Proper nouns — Afrikaans to English",
+        language: "en",
+        input: "mnr van der merwe van pretoria het gebel en gesê mev nkosi moet hom terugbel voor twaalfuur",
+      },
+      {
+        id: 20,
+        label: "Emotional dictation — Afrikaans to English",
+        language: "en",
+        input: "dit is nou die derde keer dat hulle nie opdaag nie ek is moeg ek wil hê julle moet hierdie saak nou afhandel ons kan nie so aan gaan nie",
+      },
     ];
 
-    /** @type {Map<number, { status: string, output: string, rating: number, notes: string, duration_ms: number | null, completedAt: string | null, isError: boolean }>} */
+    if (TESTS.length !== 20) {
+      console.error("TESTS must contain exactly 20 objects (ids 1–20). Found:", TESTS.length);
+    }
+
+    /** @type {Map<number, { status: string, output: string, rating: number, notes: string, duration_ms: number | null, completedAt: string | null, isError: boolean, snapshotVersion: string | null, previousRuns: Array<{ output: string, isError: boolean, completedAt: string | null, duration_ms: number | null, version: string }> }>} */
     const state = new Map();
+
+    function getVersionLabel() {
+      const el = document.getElementById("version-label");
+      const v = (el && el.value ? String(el.value) : "v1").trim();
+      return v || "v1";
+    }
 
     function initState() {
       TESTS.forEach((t) => {
@@ -323,14 +534,20 @@
           duration_ms: null,
           completedAt: null,
           isError: false,
+          snapshotVersion: null,
+          previousRuns: [],
         });
       });
     }
 
     function renderCards() {
-      const root = document.getElementById("cards");
-      root.innerHTML = "";
+      const rootAf = document.getElementById("cards-af");
+      const rootEn = document.getElementById("cards-en");
+      if (!rootAf || !rootEn) return;
+      rootAf.innerHTML = "";
+      rootEn.innerHTML = "";
       TESTS.forEach((t) => {
+        const root = t.id <= 10 ? rootAf : rootEn;
         const s = state.get(t.id);
         const card = document.createElement("div");
         card.className = "card";
@@ -364,6 +581,7 @@
               </div>
             </div>
           </div>
+          <div data-role="previous-wrap" class="previous-wrap is-empty"></div>
           <div class="card-footer">
             <div class="${starsClass}" data-role="stars">${starsHtml}</div>
             <input type="text" class="notes-input" data-role="notes" placeholder="Notes..." value="${escapeAttr(s.notes)}" />
@@ -437,46 +655,138 @@
       if (notesEl && document.activeElement !== notesEl) {
         notesEl.value = s.notes;
       }
+
+      const prevWrap = card.querySelector('[data-role="previous-wrap"]');
+      if (prevWrap) {
+        if (!s.previousRuns.length) {
+          prevWrap.classList.add("is-empty");
+          prevWrap.innerHTML = "";
+        } else {
+          prevWrap.classList.remove("is-empty");
+          const count = s.previousRuns.length;
+          const sumLabel = count === 1 ? "Previous run" : `Previous runs (${count})`;
+          let items = "";
+          s.previousRuns.forEach((run) => {
+            const meta = [
+              run.version ? `Version: ${escapeHtml(run.version)}` : "",
+              run.completedAt ? `Time: ${escapeHtml(run.completedAt)}` : "",
+              run.duration_ms != null ? `Duration: ${run.duration_ms} ms` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            items += `
+              <div class="previous-run-item">
+                <div class="previous-meta">${meta}</div>
+                <div class="previous-out ${run.isError ? "error" : ""}">${escapeHtml(run.output || "")}</div>
+              </div>`;
+          });
+          prevWrap.innerHTML = `<details class="previous-details"><summary>${sumLabel}</summary>${items}</details>`;
+        }
+      }
     }
 
     async function runTest(id) {
       const t = TESTS.find((x) => x.id === id);
       if (!t) return;
       const s = state.get(id);
+      const hadPrior =
+        (s.status === "DONE" || s.status === "ERROR") && String(s.output || "").trim() !== "";
+      if (hadPrior) {
+        s.previousRuns.unshift({
+          output: s.output,
+          isError: s.isError,
+          completedAt: s.completedAt,
+          duration_ms: s.duration_ms,
+          version: s.snapshotVersion || getVersionLabel(),
+        });
+      }
       s.status = "RUNNING";
       s.output = "";
       s.isError = false;
       s.duration_ms = null;
       s.completedAt = null;
+      s.snapshotVersion = null;
       updateCard(id);
 
       const started = Date.now();
       try {
-        const res = await fetch("/api/ai/rewrite-my-words", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: t.input, language: t.language }),
-        });
-        const data = await res.json().catch(() => ({}));
+        const payload = { text: t.input, language: t.language };
+        let res = null;
+        let rawText = "";
+        const maxFetchAttempts = 15;
+        for (let attempt = 0; attempt < maxFetchAttempts; attempt += 1) {
+          res = await fetch("/api/ai/rewrite-my-words", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          rawText = await res.text();
+          if (res.ok || (res.status !== 429 && res.status !== 503)) {
+            break;
+          }
+          const raHdr = res.headers.get("retry-after");
+          let waitMs = 8000 * (attempt + 1);
+          if (raHdr != null && raHdr !== "" && !Number.isNaN(Number(raHdr))) {
+            waitMs = Math.min(180000, Number(raHdr) * 1000);
+          }
+          waitMs = Math.min(180000, Math.max(waitMs, 5000));
+          await new Promise((r) => setTimeout(r, waitMs));
+        }
+        let data = {};
+        let jsonParseError = null;
+        if (rawText) {
+          try {
+            data = JSON.parse(rawText);
+          } catch (e) {
+            jsonParseError = e.message || String(e);
+          }
+        }
         const elapsed = Date.now() - started;
         s.duration_ms = elapsed;
         s.completedAt = new Date().toISOString();
 
+        function formatDebugRaw() {
+          const lines = [
+            "[debug] full response (ok=" + res.ok + ")",
+            "HTTP " + res.status + " " + res.statusText,
+            "--- raw body ---",
+            rawText,
+          ];
+          if (jsonParseError) {
+            lines.push("--- JSON parse error ---", jsonParseError);
+          } else {
+            lines.push("--- parsed JSON ---", JSON.stringify(data, null, 2));
+          }
+          return lines.join("\n");
+        }
+
         if (!res.ok) {
           s.status = "ERROR";
-          s.output = data.error || "HTTP " + res.status;
+          s.output = formatDebugRaw();
           s.isError = true;
         } else {
-          s.status = "DONE";
-          s.output = data.text || "";
-          s.isError = false;
+          const text = data.text == null ? "" : String(data.text);
+          if (!String(text).trim()) {
+            s.status = "ERROR";
+            s.output = formatDebugRaw();
+            s.isError = true;
+          } else {
+            s.status = "DONE";
+            s.output = text;
+            s.isError = false;
+          }
         }
+        s.snapshotVersion = getVersionLabel();
       } catch (err) {
         s.duration_ms = Date.now() - started;
         s.completedAt = new Date().toISOString();
         s.status = "ERROR";
-        s.output = err.message || "Network error";
+        s.output =
+          "[debug] fetch threw (no HTTP response body)\n---\n" +
+          (err.message || "Network error") +
+          (err.stack ? "\n--- stack ---\n" + err.stack : "");
         s.isError = true;
+        s.snapshotVersion = getVersionLabel();
       }
       updateCard(id);
     }
@@ -485,15 +795,20 @@
       runTest(id);
     }
 
-    function runAll() {
-      const btn = document.getElementById("run-all");
-      btn.disabled = true;
-      Promise.all(TESTS.map((t) => runTest(t.id))).finally(() => {
-        btn.disabled = false;
-      });
+    async function runAllTests() {
+      const ids = TESTS.map((t) => t.id).sort((a, b) => a - b);
+      const betweenTestsMs = 2500;
+      for (let i = 0; i < ids.length; i += 1) {
+        await runTest(ids[i]);
+        if (i < ids.length - 1) {
+          await new Promise((r) => setTimeout(r, betweenTestsMs));
+        }
+      }
     }
 
-    document.getElementById("run-all").addEventListener("click", runAll);
+    document.getElementById("run-all").addEventListener("click", () => {
+      runAllTests();
+    });
 
     document.getElementById("export-btn").addEventListener("click", () => {
       const rows = [];
@@ -508,6 +823,7 @@
           language: t.language,
           input: t.input,
           output: s.output,
+          version: getVersionLabel(),
           rating: s.rating,
           notes: s.notes || "",
           duration_ms: s.duration_ms != null ? s.duration_ms : 0,
@@ -522,6 +838,13 @@
       a.download = `rewrite-test-results-${ts}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
+    });
+
+    document.getElementById("jump-af")?.addEventListener("click", () => {
+      document.getElementById("section-af")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    document.getElementById("jump-en")?.addEventListener("click", () => {
+      document.getElementById("section-en")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
 
     initState();

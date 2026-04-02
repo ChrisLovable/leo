@@ -6,24 +6,28 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#000000">
-  <title data-i18n="appTitle">Dikta-Tor: Ons taal. Ons tor. Hy sit jou tor weer terug!</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/public/logo192.png">
-  <link rel="apple-touch-icon" sizes="192x192" href="/public/logo192.png">
-  <link rel="manifest" href="/public/manifest.webmanifest">
+  <title data-i18n="appTitle">Dikta-Tor: Ons taal. Ons tor.</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/logo192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="/logo192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Libre+Baskerville:ital@0;1&family=Playfair+Display:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+  <div id="recording-timer" class="recording-timer" style="display: none;" aria-live="polite" role="status">
+    <span class="recording-timer-text">60</span>
+    <div class="recording-timer-track"><div class="recording-timer-fill"></div></div>
+  </div>
   <main class="screen">
     <section class="tab-panel active" id="tab-diktafoon">
       <div class="hero-section">
         <div class="mascot-image app-logo-stack">
-          <img id="app-logo-af" src="/public/logo1ebg.png" alt="App logo Afrikaans" class="app-logo layer-af" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
-          <img id="app-logo-en" src="/public/logo1abg.png" alt="App logo English" class="app-logo layer-en" onerror="this.onerror=null;this.src='/public/logo1.jpg';">
+          <img id="app-logo-af" src="/logo1ebg.png" alt="App logo Afrikaans" class="app-logo layer-af" onerror="this.onerror=null;this.src='/logo1.jpg';">
+          <img id="app-logo-en" src="/logo1abg.png" alt="App logo English" class="app-logo layer-en" onerror="this.onerror=null;this.src='/logo1.jpg';">
         </div>
-        <div class="hero-input-wrap">
+        <div class="hero-input-wrap input-record-shell">
           <textarea id="diktafoon-text" class="input-box" placeholder="Tik of praat jou hart uit..." data-i18n-placeholder="dictationPlaceholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>
           <button type="button" class="info-ball-btn" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">i</button>
         </div>
@@ -36,7 +40,7 @@
             English
           </button>
         </div>
-        <p class="phase-version">W 1-1</p>
+        <p class="phase-version">W 1-2</p>
         <p class="phase-note">Dikta-Tor is in toets fase. Maar jy kan aanhou dieselfe installasie gebruik. Dikta-Tor opdateer outomaties met nuwe weergawes.</p>
       </div>
       <button class="install-btn hidden" id="install-btn" type="button" data-i18n="installApp">
@@ -66,13 +70,17 @@
           <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Deel app</span>
         </button>
       </div>
-      <button class="btn feedback-main-btn" type="button" data-action="feedback" data-i18n="btnFeedback">Evalueer Dikta-Tor</button>
-      <p class="first-screen-note" data-i18n="appTitle">Dikta-Tor: Ons taal. Ons tor. Hy sit jou tor weer terug!</p>
+      <div class="btn-grid feedback-main-row">
+        <button class="btn feedback-main-btn" type="button" data-action="feedback" data-i18n="btnFeedback">Evalueer Dikta-Tor</button>
+        <button class="btn feedback-main-btn" type="button" data-action="freeform-feedback" data-i18n="btnFreeformFeedback">Gee terugvoer</button>
+      </div>
     </section>
 
     <section class="tab-panel" id="tab-epos">
       <button class="btn action-wide" type="button" data-action="open-diktafoon" data-i18n="backToDictation">Terug na Diktafoon</button>
-      <textarea id="epos-text" class="input-box" placeholder="Dikteer of tik jou notas vir die epos..." data-i18n-placeholder="emailInputPlaceholder"></textarea>
+      <div class="input-record-shell">
+        <textarea id="epos-text" class="input-box" placeholder="Dikteer of tik jou notas vir die epos..." data-i18n-placeholder="emailInputPlaceholder"></textarea>
+      </div>
       <div class="btn-grid">
         <button class="btn primary" data-action="start" data-target="epos-text" data-i18n="btnStart">Begin</button>
         <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>
@@ -95,7 +103,9 @@
     <section class="tab-panel" id="tab-antwoord">
       <button class="btn action-wide" type="button" data-action="open-diktafoon" data-i18n="backToDictation">Terug na Diktafoon</button>
       <textarea id="antwoord-context" class="input-box" placeholder="Plak konteks / bron-teks hier..." data-i18n-placeholder="answerContextPlaceholder"></textarea>
-      <textarea id="antwoord-vraag" class="input-box" placeholder="Praat of tik jou vraag hier..." data-i18n-placeholder="answerQuestionPlaceholder"></textarea>
+      <div class="input-record-shell">
+        <textarea id="antwoord-vraag" class="input-box" placeholder="Praat of tik jou vraag hier..." data-i18n-placeholder="answerQuestionPlaceholder"></textarea>
+      </div>
       <div class="btn-grid">
         <button class="btn primary" data-action="start" data-target="antwoord-vraag" data-i18n="btnStart">Begin</button>
         <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>
@@ -118,11 +128,23 @@
       </div>
     </section>
   </main>
-  <p class="developer-credit">
-    Ontwikkel deur myAIpartner<br />
-    www.myAIpartner.co.za<br />
-    myaipartner.ai@gmail.com
-  </p>
+  <div class="developer-credit-row">
+    <a
+      class="developer-credit-logo"
+      id="myaipartner-footer-link"
+      href="https://www.myaipartner.co.za"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="myAIpartner — besoek webwerf"
+    >
+      <img src="/myai.jpg" alt="myAIpartner" width="72" height="72" loading="lazy" />
+    </a>
+    <p class="developer-credit">
+      Ontwikkel deur myAIpartner<br />
+      www.myAIpartner.co.za<br />
+      myaipartner.ai@gmail.com
+    </p>
+  </div>
 
   <p class="status" id="status-line">Gereed</p>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -168,23 +190,23 @@
           <p class="feedback-question">Hoe sal jy Dikta-Tor beoordeel?</p>
           <div class="feedback-options" role="radiogroup" aria-label="Beoordeling keuse">
             <label class="feedback-option">
-              <img src="/public/1_1.jpg" alt="Beoordeling opsie 1" loading="lazy">
+              <img src="/1_1.jpg" alt="Beoordeling opsie 1" loading="lazy">
               <input type="radio" name="feedback-rating" value="1_1">
             </label>
             <label class="feedback-option">
-              <img src="/public/1_2.jpg" alt="Beoordeling opsie 2" loading="lazy">
+              <img src="/1_2.jpg" alt="Beoordeling opsie 2" loading="lazy">
               <input type="radio" name="feedback-rating" value="1_2">
             </label>
             <label class="feedback-option">
-              <img src="/public/1_3.jpg" alt="Beoordeling opsie 3" loading="lazy">
+              <img src="/1_3.jpg" alt="Beoordeling opsie 3" loading="lazy">
               <input type="radio" name="feedback-rating" value="1_3">
             </label>
             <label class="feedback-option">
-              <img src="/public/1_4.jpg" alt="Beoordeling opsie 4" loading="lazy">
+              <img src="/1_4.jpg" alt="Beoordeling opsie 4" loading="lazy">
               <input type="radio" name="feedback-rating" value="1_4">
             </label>
             <label class="feedback-option">
-              <img src="/public/1_5.jpg" alt="Beoordeling opsie 5" loading="lazy">
+              <img src="/1_5.jpg" alt="Beoordeling opsie 5" loading="lazy">
               <input type="radio" name="feedback-rating" value="1_5">
             </label>
           </div>
@@ -193,23 +215,23 @@
           <p class="feedback-question">Wat was die probleem</p>
           <div class="feedback-options" role="radiogroup" aria-label="Probleem keuse">
             <label class="feedback-option">
-              <img src="/public/2_1.jpg" alt="Tevredenheid opsie 1" loading="lazy">
+              <img src="/2_1.jpg" alt="Tevredenheid opsie 1" loading="lazy">
               <input type="radio" name="feedback-problem" value="2_1">
             </label>
             <label class="feedback-option">
-              <img src="/public/2_2.jpg" alt="Tevredenheid opsie 2" loading="lazy">
+              <img src="/2_2.jpg" alt="Tevredenheid opsie 2" loading="lazy">
               <input type="radio" name="feedback-problem" value="2_2">
             </label>
             <label class="feedback-option">
-              <img src="/public/2_3.jpg" alt="Tevredenheid opsie 3" loading="lazy">
+              <img src="/2_3.jpg" alt="Tevredenheid opsie 3" loading="lazy">
               <input type="radio" name="feedback-problem" value="2_3">
             </label>
             <label class="feedback-option">
-              <img src="/public/2_4.jpg" alt="Tevredenheid opsie 4" loading="lazy">
+              <img src="/2_4.jpg" alt="Tevredenheid opsie 4" loading="lazy">
               <input type="radio" name="feedback-problem" value="2_4">
             </label>
             <label class="feedback-option">
-              <img src="/public/2_5.jpg" alt="Tevredenheid opsie 5" loading="lazy">
+              <img src="/2_5.jpg" alt="Tevredenheid opsie 5" loading="lazy">
               <input type="radio" name="feedback-problem" value="2_5">
             </label>
           </div>
@@ -220,6 +242,30 @@
       <div class="btn-grid feedback-actions">
         <button type="button" class="btn" id="feedback-submit">Stuur</button>
         <button type="button" class="btn" id="feedback-back">Terug</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="freeform-feedback-modal" class="info-modal hidden" role="dialog" aria-modal="true" aria-labelledby="freeform-feedback-title" aria-hidden="true">
+    <div class="info-modal-backdrop" id="freeform-feedback-backdrop" tabindex="-1"></div>
+    <div class="info-modal-panel feedback-panel">
+      <h2 id="freeform-feedback-title" class="info-modal-title" tabindex="-1" data-i18n="freeformModalTitle">Gee terugvoer</h2>
+      <div class="info-modal-body">
+        <p class="freeform-info-notice" data-i18n="freeformInfoNote">
+          Jou kommentaar sal omgesit word in &apos;n geformateerde vorm so jy kan jou kommentaar stuur net soos dit hier verskyn.
+        </p>
+        <label for="freeform-feedback-text" class="feedback-label" data-i18n="freeformLabel">Jou kommentaar</label>
+        <div class="input-record-shell">
+          <textarea id="freeform-feedback-text" class="input-box feedback-text" data-i18n-placeholder="freeformPlaceholder"></textarea>
+        </div>
+        <div class="btn-grid freeform-record-actions">
+          <button class="btn primary" type="button" data-action="start" data-target="freeform-feedback-text" data-i18n="btnStart">Begin</button>
+          <button class="btn" type="button" data-action="stop" data-i18n="btnStop">Stop</button>
+        </div>
+      </div>
+      <div class="btn-grid feedback-actions">
+        <button type="button" class="btn" id="freeform-feedback-submit" data-i18n="freeformSubmit">Stuur</button>
+        <button type="button" class="btn" id="freeform-feedback-back" data-i18n="freeformBack">Terug</button>
       </div>
     </div>
   </div>

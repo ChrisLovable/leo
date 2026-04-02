@@ -44,11 +44,17 @@ const feedbackTitle = document.getElementById("feedback-title");
 const feedbackSubmitBtn = document.getElementById("feedback-submit");
 const feedbackBackBtn = document.getElementById("feedback-back");
 const feedbackTextEl = document.getElementById("feedback-text");
+const freeformFeedbackModal = document.getElementById("freeform-feedback-modal");
+const freeformFeedbackBackdrop = document.getElementById("freeform-feedback-backdrop");
+const freeformFeedbackTitle = document.getElementById("freeform-feedback-title");
+const freeformFeedbackSubmitBtn = document.getElementById("freeform-feedback-submit");
+const freeformFeedbackBackBtn = document.getElementById("freeform-feedback-back");
+const freeformFeedbackTextEl = document.getElementById("freeform-feedback-text");
 
 const MESSAGES = {
   af: {
     headerTitle: "Afrikaans Dikteer",
-    appTitle: "Dikta-Tor: Ons taal. Ons tor. Hy sit jou tor weer terug!",
+    appTitle: "Dikta-Tor: Ons taal. Ons tor.",
     langAfr: "Afr",
     langEng: "Eng",
     tabDictation: "Diktafoon",
@@ -70,6 +76,15 @@ const MESSAGES = {
     btnWhatsapp: "Kopieer na WhatsApp",
     btnShareAppWhatsapp: "Deel\nDikta‑Tor",
     btnFeedback: "Evalueer Dikta-Tor",
+    btnFreeformFeedback: "Gee terugvoer",
+    freeformModalTitle: "Gee terugvoer",
+    freeformInfoNote:
+      "Jou kommentaar sal omgesit word in 'n geformateerde vorm so jy kan jou kommentaar stuur net soos dit hier verskyn.",
+    freeformLabel: "Jou kommentaar",
+    freeformPlaceholder: "Skryf of dikteer jou kommentaar hier…",
+    freeformSubmit: "Stuur",
+    freeformBack: "Terug",
+    freeformEmptyPrompt: "Voeg eers kommentaar by",
     installApp: "Installeer Dikta-Tor",
     dictationPlaceholder: "Tik of praat jou hart uit...",
     emailInputPlaceholder: "Dikteer of tik jou notas vir die epos...",
@@ -133,11 +148,74 @@ let deferredInstallPrompt = null;
 let speechRecognition = null;
 let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") !== "0";
 let recordingStartedAtMs = 0;
+const RECORDING_LIMIT_MS = 60000;
+let countdownInterval = null;
 let startPending = false;
 let startAttemptId = 0;
 /** 0 = Afrikaans logo, 1 = English — drives crossfade + slide */
 let logoBlend = 0;
 let logoLastTapAt = 0;
+
+function startCountdown() {
+  clearCountdown();
+  countdownInterval = setInterval(() => {
+    const elapsed = Date.now() - recordingStartedAtMs;
+    const remaining = Math.max(0, Math.ceil((RECORDING_LIMIT_MS - elapsed) / 1000));
+    updateTimerDisplay(remaining);
+    if (remaining <= 0) {
+      clearCountdown();
+      stopRecording();
+    }
+  }, 250);
+}
+
+function clearCountdown() {
+  if (countdownInterval) {
+    clearInterval(countdownInterval);
+    countdownInterval = null;
+  }
+  updateTimerDisplay(null);
+}
+
+function updateTimerDisplay(seconds) {
+  const el = document.getElementById("recording-timer");
+  if (!el) return;
+  document.querySelectorAll(".input-record-shell.recording-active").forEach((node) => {
+    node.classList.remove("recording-active");
+  });
+  if (seconds === null) {
+    el.style.display = "none";
+    if (el.parentElement && el.parentElement !== document.body) {
+      document.body.insertBefore(el, document.body.firstChild);
+    }
+    return;
+  }
+  const inputEl = document.getElementById(activeInputId);
+  const shell = inputEl?.closest(".input-record-shell");
+  if (shell) {
+    shell.classList.add("recording-active");
+    shell.appendChild(el);
+  } else if (inputEl?.parentElement) {
+    inputEl.parentElement.appendChild(el);
+  }
+  el.style.display = "flex";
+  const pct = seconds / 60;
+  const isWarning = seconds <= 15;
+  const isUrgent = seconds <= 5;
+  const color = isUrgent ? "#e74c3c" : isWarning ? "#f39c12" : "#3498db";
+  const textEl = el.querySelector(".recording-timer-text");
+  const fillEl = el.querySelector(".recording-timer-fill");
+  if (textEl) {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    textEl.textContent = m > 0 ? `${m}:${String(s).padStart(2, "0")}` : `${seconds}s`;
+  }
+  if (fillEl) {
+    fillEl.style.backgroundColor = color;
+    fillEl.style.transform = `scaleX(${pct})`;
+  }
+  el.style.color = color;
+}
 
 setup();
 
@@ -160,6 +238,9 @@ function setup() {
   probeMicPermission();
   bindInfoModal();
   bindFeedbackModal();
+  bindFreeformFeedbackModal();
+  bindPartnerFooterLinkTracking();
+  knockWhiteBackgroundFromPartnerLogo();
   bindAdminStatsGesture();
   initAnalytics();
   setReady();
@@ -209,10 +290,20 @@ function renderAdminStats(stats) {
   if (!adminStatsList) {
     return;
   }
+  const partner = stats.partnerFooterClicks || {};
+  let partnerClickDisplay = "—";
+  if (partner.enabled && typeof partner.total === "number") {
+    partnerClickDisplay = escapeHtml(String(partner.total));
+  } else if (partner.reason) {
+    partnerClickDisplay = escapeHtml(partner.reason);
+  }
+
   const feedback = stats.feedback || {};
   const ratingCounts = feedback.ratingCounts || {};
   const problemCounts = feedback.problemCounts || {};
   const comments = Array.isArray(feedback.comments) ? feedback.comments : [];
+  const freeformBlock = feedback.freeformFeedback || {};
+  const freeformEntries = Array.isArray(freeformBlock.entries) ? freeformBlock.entries : [];
 
   const q1Average = feedback.averageRating == null ? "Geen data" : `${feedback.averageRating} / 5`;
   const q1Rows = ["1_1", "1_2", "1_3", "1_4", "1_5"];
@@ -243,7 +334,38 @@ function renderAdminStats(stats) {
         .join("")
     : `<article class="admin-comment-card">Geen kommentaar beskikbaar nie.</article>`;
 
+  let freeformSectionHtml = "";
+  if (freeformBlock.enabled) {
+    const freeformCards = freeformEntries.length
+      ? freeformEntries
+          .map((entry) => {
+            const when = entry.createdAt ? escapeHtml(String(entry.createdAt).slice(0, 19).replace("T", " ")) : "";
+            const meta = when ? `<div class="admin-freeform-meta">${when}</div>` : "";
+            return `<article class="admin-comment-card admin-freeform-card">${meta}${escapeHtml(entry.text || "")}</article>`;
+          })
+          .join("")
+      : `<article class="admin-comment-card">Nog geen vrye terugvoer nie.</article>`;
+    freeformSectionHtml = `
+    <section class="admin-section">
+      <h3>Vrye terugvoer (Gee terugvoer)</h3>
+      <div class="admin-comments">${freeformCards}</div>
+    </section>`;
+  } else if (freeformBlock.reason) {
+    freeformSectionHtml = `
+    <section class="admin-section">
+      <h3>Vrye terugvoer</h3>
+      <article class="admin-comment-card admin-freeform-unavailable">${escapeHtml(freeformBlock.reason)}</article>
+    </section>`;
+  }
+
   adminStatsList.innerHTML = `
+    <section class="admin-section">
+      <h3>myAIpartner skakel (logo)</h3>
+      <div class="admin-average-card">
+        <span>Totale klikke</span>
+        <strong>${partnerClickDisplay}</strong>
+      </div>
+    </section>
     <section class="admin-section">
       <h3>Vraag 1: Beoordeling</h3>
       <div class="admin-average-card">
@@ -260,6 +382,7 @@ function renderAdminStats(stats) {
       <h3>Kommentaar</h3>
       <div class="admin-comments">${commentsHtml}</div>
     </section>
+    ${freeformSectionHtml}
   `;
 }
 
@@ -327,6 +450,10 @@ function bindInfoModal() {
       closeAdminStatsModal();
       return;
     }
+    if (e.key === "Escape" && freeformFeedbackModal && !freeformFeedbackModal.classList.contains("hidden")) {
+      closeFreeformFeedbackModal();
+      return;
+    }
     if (e.key === "Escape" && feedbackModal && !feedbackModal.classList.contains("hidden")) {
       closeFeedbackModal();
     }
@@ -340,6 +467,138 @@ function bindFeedbackModal() {
   feedbackBackdrop?.addEventListener("click", closeFeedbackModal);
   feedbackBackBtn?.addEventListener("click", closeFeedbackModal);
   feedbackSubmitBtn?.addEventListener("click", submitFeedbackLocalOnly);
+}
+
+function bindFreeformFeedbackModal() {
+  if (!freeformFeedbackModal) {
+    return;
+  }
+  freeformFeedbackBackdrop?.addEventListener("click", closeFreeformFeedbackModal);
+  freeformFeedbackBackBtn?.addEventListener("click", closeFreeformFeedbackModal);
+  freeformFeedbackSubmitBtn?.addEventListener("click", submitFreeformFeedback);
+}
+
+function openFreeformFeedbackModal() {
+  if (!freeformFeedbackModal) {
+    return;
+  }
+  freeformFeedbackModal.classList.remove("hidden");
+  freeformFeedbackModal.setAttribute("aria-hidden", "false");
+  freeformFeedbackTitle?.focus();
+}
+
+function closeFreeformFeedbackModal() {
+  if (!freeformFeedbackModal) {
+    return;
+  }
+  freeformFeedbackModal.classList.add("hidden");
+  freeformFeedbackModal.setAttribute("aria-hidden", "true");
+}
+
+async function submitFreeformFeedback() {
+  const text = String(freeformFeedbackTextEl?.value || "").trim();
+  if (!text) {
+    showToast(t("freeformEmptyPrompt"));
+    return;
+  }
+  try {
+    if (freeformFeedbackSubmitBtn) {
+      freeformFeedbackSubmitBtn.disabled = true;
+    }
+    setBusy(t("feedbackSaving"));
+    const response = await fetch("/api/feedback/freeform", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ text, language }),
+    });
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      throw new Error(errorBody?.error || `freeform feedback failed (${response.status})`);
+    }
+    if (freeformFeedbackTextEl) {
+      freeformFeedbackTextEl.value = "";
+      freeformFeedbackTextEl.dispatchEvent(new Event("input"));
+    }
+    showToast(t("feedbackSubmitted"));
+    closeFreeformFeedbackModal();
+  } catch (error) {
+    showToast(`${t("feedbackSaveFailed")}: ${error?.message || "onbekend"}`);
+  } finally {
+    if (freeformFeedbackSubmitBtn) {
+      freeformFeedbackSubmitBtn.disabled = false;
+    }
+    setReady();
+  }
+}
+
+/** Replace near-white JPEG background with transparency so the black tile shows through. */
+function knockWhiteBackgroundFromPartnerLogo() {
+  const link = document.getElementById("myaipartner-footer-link");
+  const imgEl = link?.querySelector("img");
+  if (!link || !imgEl) {
+    return;
+  }
+
+  function process() {
+    if (!imgEl.naturalWidth) {
+      return;
+    }
+    try {
+      const w = imgEl.naturalWidth;
+      const h = imgEl.naturalHeight;
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return;
+      }
+      ctx.drawImage(imgEl, 0, 0);
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const d = imageData.data;
+      const thr = 248;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] >= thr && d[i + 1] >= thr && d[i + 2] >= thr) {
+          d[i + 3] = 0;
+        }
+      }
+      ctx.putImageData(imageData, 0, 0);
+      imgEl.src = canvas.toDataURL("image/png");
+      link.classList.add("partner-logo-knockout-done");
+    } catch (_e) {
+      link.classList.add("partner-logo-knockout-failed");
+    }
+  }
+
+  if (imgEl.complete && imgEl.naturalWidth) {
+    process();
+  } else {
+    imgEl.addEventListener("load", () => process(), { once: true });
+    imgEl.addEventListener("error", () => link.classList.add("partner-logo-knockout-failed"), { once: true });
+  }
+}
+
+function bindPartnerFooterLinkTracking() {
+  const link = document.getElementById("myaipartner-footer-link");
+  if (!link) {
+    return;
+  }
+  link.addEventListener("click", () => {
+    if (typeof window.gtag === "function") {
+      window.gtag("event", "partner_site_click", {
+        link_url: "https://www.myaipartner.co.za",
+        event_category: "outbound",
+      });
+    }
+    fetch("/api/track/partner-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug: "footer_logo" }),
+      keepalive: true,
+    }).catch(() => {});
+  });
 }
 
 function openFeedbackModal() {
@@ -717,6 +976,10 @@ function bindGenericButtons() {
       }
       if (action === "feedback") {
         openFeedbackModal();
+        return;
+      }
+      if (action === "freeform-feedback") {
+        openFreeformFeedbackModal();
       }
     });
   });
@@ -929,6 +1192,7 @@ async function startRecording(startBtn) {
   startPending = false;
   recording = true;
   recordingStartedAtMs = Date.now();
+  startCountdown();
   activeStartButton = startBtn || null;
   setRecorderButtonState(true);
   setBusy(t("listening"));
@@ -937,6 +1201,7 @@ async function startRecording(startBtn) {
 }
 
 function stopRecording() {
+  clearCountdown();
   if (startPending) {
     startAttemptId += 1;
     startPending = false;
@@ -1023,6 +1288,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
         return;
       }
       recording = false;
+      clearCountdown();
       setRecorderButtonState(false);
       setReady();
     };
@@ -1047,6 +1313,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
         } catch (error) {
           debug(`browser speech restart failed: ${error?.message || "unknown error"}`);
           recording = false;
+          clearCountdown();
           setRecorderButtonState(false);
           setReady();
         }
@@ -1063,6 +1330,8 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   activeInputId = startBtn?.dataset?.target || activeInputId;
   activeStartButton = startBtn || null;
   recording = true;
+  recordingStartedAtMs = Date.now();
+  startCountdown();
   startPending = false;
   setRecorderButtonState(true);
   setBusy(t("listening"));
@@ -1075,6 +1344,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
     debug(`browser speech start failed: ${error?.message || "unknown error"}`);
     showToast(t("fallbackUnsupported"));
     recording = false;
+    clearCountdown();
     startPending = false;
     setRecorderButtonState(false);
     setReady();

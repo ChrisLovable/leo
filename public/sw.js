@@ -1,11 +1,11 @@
-const CACHE_NAME = "dikta-tor-shell-v2";
+const CACHE_NAME = "dikta-tor-shell-v4";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
   "/api.js",
-  "/public/manifest.webmanifest",
+  "/manifest.webmanifest",
 ];
 
 self.addEventListener("install", (event) => {
@@ -38,7 +38,15 @@ self.addEventListener("fetch", (event) => {
 
   const requestUrl = new URL(event.request.url);
   const isSameOrigin = requestUrl.origin === self.location.origin;
-  const criticalPaths = new Set(["/", "/index.html", "/styles.css", "/app.js", "/api.js"]);
+  const criticalPaths = new Set([
+    "/",
+    "/index.html",
+    "/styles.css",
+    "/app.js",
+    "/api.js",
+    "/test-rewrite.html",
+    "/public/test-rewrite.html",
+  ]);
   const isCriticalShellRequest = isSameOrigin && criticalPaths.has(requestUrl.pathname);
 
   if (isCriticalShellRequest) {

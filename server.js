@@ -10,8 +10,17 @@ const path = require("path");
 const app = express();
 const port = process.env.PORT || 3000;
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
-const OPENAI_MODEL_FALLBACKS = [OPENAI_MODEL, "gpt-4o-mini", "gpt-4.1-mini"];
-const ADMIN_STATS_PASSWORD = process.env.ADMIN_STATS_PASSWORD || "11274";
+/* Try smallest/cheapest model first to ease rate limits; then env model, then fallback. */
+const OPENAI_MODEL_FALLBACKS = Array.from(new Set(["gpt-4o-mini", OPENAI_MODEL, "gpt-4.1-mini"].filter(Boolean)));
+/** Minimum quiet time after each OpenAI call finishes before the next one starts (serial queue). */
+const OPENAI_MIN_GAP_MS = Math.max(0, Number(process.env.OPENAI_MIN_GAP_MS || 500));
+/** Max wait for a single 429/503 backoff (ms); Retry-After can use up to this cap. */
+const OPENAI_429_MAX_WAIT_MS = Math.max(15_000, Number(process.env.OPENAI_429_MAX_WAIT_MS || 300_000));
+/** How many times to retry one model after 429/503 before giving up or trying fallback model. */
+const OPENAI_429_MAX_ATTEMPTS = Math.max(4, Math.min(40, Number(process.env.OPENAI_429_MAX_ATTEMPTS || 18)));
+
+let openAiQueueTail = Promise.resolve();
+const ADMIN_STATS_PASSWORD = process.env.ADMIN_STATS_PASSWORD || "";
 const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const bootedAtMs = Date.now();
@@ -37,7 +46,21 @@ app.use((req, _res, next) => {
   next();
 });
 
-app.use(express.static(__dirname));
+// Rate limiting (express-rate-limit) removed temporarily — re-add before production hardening.
+
+const publicDir = path.join(__dirname, "public");
+
+function sendTestHarnessNoCache(_req, res) {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.sendFile(path.join(publicDir, "test-rewrite.html"));
+}
+
+app.get("/test-rewrite.html", sendTestHarnessNoCache);
+app.get("/public/test-rewrite.html", sendTestHarnessNoCache);
+
+// /public/foo → public/foo (legacy/bookmark URLs). Root static alone maps /public/foo to public/public/foo (missing).
+app.use("/public", express.static(publicDir));
+app.use(express.static(publicDir));
 app.use(express.json({ limit: "2mb" }));
 app.use("/api/transcribe", express.raw({ type: "*/*", limit: "20mb" }));
 
@@ -57,13 +80,37 @@ app.get("/api/config", (_req, res) => {
   });
 });
 
+app.post("/api/track/partner-link", (req, res) => {
+  res.status(204).end();
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    return;
+  }
+  const slugRaw = String(req.body?.slug || "footer_logo").trim().slice(0, 64) || "footer_logo";
+  const payload = {
+    slug: slugRaw,
+    user_agent: req.header("user-agent") ? String(req.header("user-agent")).slice(0, 500) : null,
+  };
+  const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/partner_link_clicks`;
+  void fetch(endpoint, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
+});
+
 app.get("/api/admin/stats", async (req, res) => {
   const suppliedPassword = String(req.query.password || "");
-  if (suppliedPassword !== ADMIN_STATS_PASSWORD) {
+  if (!suppliedPassword || suppliedPassword !== ADMIN_STATS_PASSWORD) {
     return res.status(401).json({ error: "Unauthorized" });
   }
   const uptimeMinutes = Math.max(1, Math.floor((Date.now() - bootedAtMs) / 60000));
   const feedback = await loadSupabaseFeedbackAnalytics();
+  const partnerFooterClicks = await loadPartnerFooterClickCount();
   return res.json({
     uptimeMinutes,
     uniqueUsersEstimate: usageStats.uniqueVisitors.size,
@@ -74,6 +121,7 @@ app.get("/api/admin/stats", async (req, res) => {
     elevenLabsRequests: usageStats.elevenLabsRequests,
     elevenLabsAudioMb: Number((usageStats.elevenLabsAudioBytes / (1024 * 1024)).toFixed(2)),
     feedback,
+    partnerFooterClicks,
   });
 });
 
@@ -111,6 +159,89 @@ app.post("/api/feedback", async (req, res) => {
     if (!insertResponse.ok) {
       const raw = await insertResponse.text();
       return res.status(500).json({ error: `Supabase insert failed: ${raw}` });
+    }
+    return res.json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "Feedback save failed." });
+  }
+});
+
+function getFreeformFeedbackFormatPrompt(language) {
+  if (language === "af") {
+    return [
+      "Jy kry rou gebruiker-terugvoer oor die Dikta-Tor web-toepassing.",
+      "Herskryf dit vir 'n ontwikkelaar-inboks: duidelik, bondig, vriendelike leesbare vorm; gebruik kort paragrawe waar dit help.",
+      "Behou presies dieselfde betekenis en feite; moenie uitbrei, raai of nuwe menings byvoeg nie.",
+      "Behou die taal van die inset (gewoonlik Afrikaans).",
+      "Geen markdown, geen kodeblokke, geen opskrifte — net plat teks.",
+      "Lewer slegs die geformatteerde teks terug, sonder voorwoord of naloop.",
+    ].join(" ");
+  }
+  return [
+    "You receive raw user feedback about the Dikta-Tor web app.",
+    "Rewrite it for a developer inbox: clear, concise, readable; short paragraphs where helpful.",
+    "Preserve meaning and facts exactly; do not expand, guess, or add opinions.",
+    "Keep the language of the input.",
+    "No markdown, no code blocks, no headings — plain text only.",
+    "Return only the formatted text, no preamble or closing.",
+  ].join(" ");
+}
+
+app.post("/api/feedback/freeform", async (req, res) => {
+  try {
+    const raw = String(req.body?.text ?? "").trim();
+    const language = req.body?.language === "en" ? "en" : "af";
+    if (!raw) {
+      return res.status(400).json({ error: "Empty feedback." });
+    }
+    if (raw.length > 12000) {
+      return res.status(400).json({ error: "Feedback too long." });
+    }
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      return res.status(500).json({ error: "Supabase is not configured." });
+    }
+
+    let bodyFormatted = null;
+    if (process.env.OPENAI_API_KEY) {
+      try {
+        const systemPrompt = getFreeformFeedbackFormatPrompt(language);
+        const userPrompt = `User feedback:\n${raw}`;
+        const formatted = await runOpenAi(systemPrompt, userPrompt);
+        if (formatted && String(formatted).trim()) {
+          bodyFormatted = String(formatted).trim();
+        }
+      } catch (err) {
+        console.log(
+          JSON.stringify({
+            diktaTor: "freeform_format_failed",
+            message: String(err?.message || err),
+          }),
+        );
+      }
+    }
+
+    const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/feedback_freeform`;
+    const payload = {
+      body_raw: raw,
+      body_formatted: bodyFormatted,
+      locale: req.header("accept-language") || null,
+      user_agent: req.header("user-agent") || null,
+      client_ts: new Date().toISOString(),
+    };
+
+    const insertResponse = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!insertResponse.ok) {
+      const rawErr = await insertResponse.text();
+      return res.status(500).json({ error: `Supabase insert failed: ${rawErr}` });
     }
     return res.json({ ok: true });
   } catch (error) {
@@ -199,7 +330,11 @@ app.post("/api/ai/rewrite-my-words", async (req, res) => {
     const responseText = await runOpenAi(systemPrompt, userPrompt);
     return res.json({ text: responseText });
   } catch (error) {
-    return res.status(500).json({ error: error.message || "Rewrite failed." });
+    const msg = error.message || "Rewrite failed.";
+    if (/\b429\b|rate limit|Too Many Requests/i.test(msg)) {
+      return res.status(429).json({ error: msg });
+    }
+    return res.status(500).json({ error: msg });
   }
 });
 
@@ -219,7 +354,7 @@ app.post("/api/ai/rewrite-best-choice", async (req, res) => {
 });
 
 app.get(/.*/, (_req, res) => {
-  res.sendFile(path.join(__dirname, "index.html"));
+  res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
 const host = process.env.HOST || "0.0.0.0";
@@ -347,14 +482,22 @@ function getRefineSystemPrompt(language) {
 
 function getRewriteMyWordsPrompt(language) {
   const target = language === "af" ? "Afrikaans" : "English";
+  const mergeExample =
+    language === "af"
+      ? "Merge sentences that express the same action or intent into one — keep only the strongest version. Example: 'ek wil die dokument stuur ek moet die dokument stuur voor vrydag' becomes 'Ek moet die dokument voor Vrydag stuur.'"
+      : "Merge sentences that express the same action or intent into one — keep only the strongest version. Example: 'I want to send the document I need to send the document before Friday' becomes 'I need to send the document before Friday.'";
   return [
-    "Take the received text.",
-    "Intelligently detect whether the source text is Afrikaans or English (or mixed).",
-    `Rewrite the text in proper ${target} based on the selected top language toggle.`,
-    "Preserve the original intent and important details.",
-    "Clean grammar, punctuation, and wording while keeping the style close to the original voice.",
-    "Return only the rewritten text and nothing else.",
-    "No markdown, no code blocks, no explanations.",
+    `Rewrite the received text in clean, professional ${target}.`,
+    "Remove all filler words (uhm, uh, ja, so, etc.).",
+    mergeExample,
+    "Fix grammar, punctuation, and sentence structure.",
+    language === "af"
+      ? "Convert any spoken numbers to numerals (e.g. 'tweehonderd en vyftig duisend rand' → 'R250 000')."
+      : "Convert any spoken numbers to numerals (e.g. 'two hundred and fifty thousand rand' → 'R250 000').",
+    "Preserve the original intent and all important details.",
+    "Preserve the speaker's natural word choices and tone — do not add formal language unless the input is already formal.",
+    "If the source text is in a different language than the target, translate it to " + target + ".",
+    "Return only the rewritten text. No markdown, no explanations, no preamble.",
   ].join(" ");
 }
 
@@ -371,33 +514,97 @@ function getRewriteBestChoicePrompt(language) {
   ].join(" ");
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseRetryAfterSeconds(headerValue) {
+  if (headerValue == null || headerValue === "") {
+    return 0;
+  }
+  const n = Number(headerValue);
+  if (!Number.isNaN(n) && n >= 0) {
+    return n;
+  }
+  const when = Date.parse(headerValue);
+  if (!Number.isNaN(when)) {
+    return Math.max(0, Math.ceil((when - Date.now()) / 1000));
+  }
+  return 0;
+}
+
 async function runOpenAi(systemPrompt, userPrompt) {
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
     throw new Error("Missing OPENAI_API_KEY");
   }
 
+  const run = openAiQueueTail.then(() => runOpenAiInner(key, systemPrompt, userPrompt));
+  openAiQueueTail = run.catch(() => {}).finally(async () => {
+    if (OPENAI_MIN_GAP_MS > 0) {
+      await sleep(OPENAI_MIN_GAP_MS);
+    }
+  });
+  return run;
+}
+
+async function runOpenAiInner(key, systemPrompt, userPrompt) {
   const modelsToTry = Array.from(new Set(OPENAI_MODEL_FALLBACKS.filter(Boolean)));
   let lastError = "Unknown OpenAI failure";
 
   for (const modelName of modelsToTry) {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: modelName,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        temperature: 0.3,
-      }),
+    const body = JSON.stringify({
+      model: modelName,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.3,
     });
 
-    if (response.ok) {
+    let response = null;
+    let raw = "";
+
+    for (let attempt = 0; attempt < OPENAI_429_MAX_ATTEMPTS; attempt += 1) {
+      response = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body,
+      });
+
+      if (response.ok) {
+        break;
+      }
+
+      raw = await response.text();
+      const retryable = response.status === 429 || response.status === 503;
+      if (retryable && attempt < OPENAI_429_MAX_ATTEMPTS - 1) {
+        const raSec = parseRetryAfterSeconds(response.headers.get("retry-after"));
+        const fromHeaderMs = raSec > 0 ? Math.min(raSec * 1000, OPENAI_429_MAX_WAIT_MS) : 0;
+        const exponentialMs = Math.min(OPENAI_429_MAX_WAIT_MS, 5000 * 2 ** attempt);
+        let waitMs = Math.max(fromHeaderMs, exponentialMs, 8000);
+        waitMs = Math.min(waitMs, OPENAI_429_MAX_WAIT_MS);
+        console.log(
+          JSON.stringify({
+            diktaTor: "openai_rate_limit_retry",
+            model: modelName,
+            status: response.status,
+            attempt: attempt + 1,
+            maxAttempts: OPENAI_429_MAX_ATTEMPTS,
+            waitMs,
+            retryAfterSec: raSec || null,
+          }),
+        );
+        await sleep(waitMs);
+        continue;
+      }
+      break;
+    }
+
+    if (response && response.ok) {
       const data = await response.json();
       const usage = data?.usage;
       if (usage && typeof usage === "object") {
@@ -416,15 +623,55 @@ async function runOpenAi(systemPrompt, userPrompt) {
       return data?.choices?.[0]?.message?.content?.trim() || "";
     }
 
-    const raw = await response.text();
-    lastError = `model=${modelName} status=${response.status} ${raw}`;
-    const modelNotFound = response.status === 404 || /model/i.test(raw);
+    lastError = `model=${modelName} status=${response?.status || "?"} ${raw}`;
+    const modelNotFound = response?.status === 404 || /model/i.test(raw);
     if (!modelNotFound) {
       break;
     }
   }
 
   throw new Error(`OpenAI error: ${lastError}`);
+}
+
+function parseContentRangeTotal(contentRangeHeader) {
+  if (contentRangeHeader == null || contentRangeHeader === "") {
+    return null;
+  }
+  const m = String(contentRangeHeader).trim().match(/\/(\d+)\s*$/);
+  return m ? Number(m[1]) : null;
+}
+
+async function loadPartnerFooterClickCount() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    return { enabled: false, total: null };
+  }
+  try {
+    const base = SUPABASE_URL.replace(/\/+$/, "");
+    const endpoint = `${base}/rest/v1/partner_link_clicks?select=id`;
+    const headers = {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      Prefer: "count=exact",
+      Range: "0-0",
+    };
+    const response = await fetch(endpoint, { headers });
+    const total = parseContentRangeTotal(response.headers.get("content-range"));
+    if (!response.ok) {
+      const raw = await response.text();
+      return {
+        enabled: false,
+        total: null,
+        reason: `Kon nie klikke laai nie: ${response.status} ${raw.slice(0, 120)}`,
+      };
+    }
+    return { enabled: true, total: total ?? 0 };
+  } catch (error) {
+    return {
+      enabled: false,
+      total: null,
+      reason: error.message || "Onbekende fout",
+    };
+  }
 }
 
 async function loadSupabaseFeedbackAnalytics() {
@@ -435,18 +682,43 @@ async function loadSupabaseFeedbackAnalytics() {
     };
   }
   try {
-    const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/feedback_entries?select=rating_choice,problem_choice,notes,created_at&order=created_at.desc&limit=500`;
-    const response = await fetch(endpoint, {
-      headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-      },
-    });
+    const base = SUPABASE_URL.replace(/\/+$/, "");
+    const entriesUrl = `${base}/rest/v1/feedback_entries?select=rating_choice,problem_choice,notes,created_at&order=created_at.desc&limit=500`;
+    const freeformUrl = `${base}/rest/v1/feedback_freeform?select=body_raw,body_formatted,created_at&order=created_at.desc&limit=25`;
+    const headers = {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+    };
+    const [response, freeformResponse] = await Promise.all([
+      fetch(entriesUrl, { headers }),
+      fetch(freeformUrl, { headers }),
+    ]);
     if (!response.ok) {
       const raw = await response.text();
       return { enabled: false, reason: `Supabase fout: ${response.status} ${raw}` };
     }
     const rows = await response.json();
+
+    let freeformFeedback = { enabled: false, entries: [], reason: null };
+    if (freeformResponse.ok) {
+      const freeformRows = await freeformResponse.json();
+      freeformFeedback = {
+        enabled: true,
+        entries: Array.isArray(freeformRows)
+          ? freeformRows.map((row) => ({
+              text: String(row?.body_formatted || row?.body_raw || "").trim(),
+              createdAt: row?.created_at || null,
+            }))
+          : [],
+      };
+    } else {
+      const rawFf = await freeformResponse.text();
+      freeformFeedback = {
+        enabled: false,
+        entries: [],
+        reason: `Vrye terugvoer nie beskikbaar nie (${freeformResponse.status} ${rawFf.slice(0, 120)})`,
+      };
+    }
     const ratingCounts = { "1_1": 0, "1_2": 0, "1_3": 0, "1_4": 0, "1_5": 0 };
     const problemCounts = { "2_1": 0, "2_2": 0, "2_3": 0, "2_4": 0, "2_5": 0 };
     let ratingTotal = 0;
@@ -484,6 +756,7 @@ async function loadSupabaseFeedbackAnalytics() {
       ratingCounts,
       problemCounts,
       comments: comments.slice(0, 8),
+      freeformFeedback,
     };
   } catch (error) {
     return { enabled: false, reason: error.message || "Onbekende Supabase fout" };
