@@ -146,6 +146,9 @@ let toastTimer = null;
 let activeStartButton = null;
 let deferredInstallPrompt = null;
 let speechRecognition = null;
+/** Browser STT: textarea value at session start; finals accumulate here until Stop (Moeg gepraat). */
+let speechSessionStartText = "";
+let speechSessionBuffer = "";
 let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") !== "0";
 let recordingStartedAtMs = 0;
 const RECORDING_LIMIT_MS = 60000;
@@ -1246,6 +1249,19 @@ function stopRecording() {
   }
 }
 
+function flushSpeechSessionToInput() {
+  const chunk = speechSessionBuffer.trim();
+  const base = speechSessionStartText.trim();
+  speechSessionBuffer = "";
+  speechSessionStartText = "";
+  if (!chunk) {
+    return;
+  }
+  const spacer = base ? " " : "";
+  setInputValue(activeInputId, `${base}${spacer}${chunk}`.trim());
+  showToast(t("textAdded"));
+}
+
 function startBrowserRecognition(startBtn, attemptId = 0) {
   const RecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!RecognitionClass) {
@@ -1271,10 +1287,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
       if (!finalText) {
         return;
       }
-      const current = readInputValue(activeInputId);
-      const spacer = current.trim() ? " " : "";
-      setInputValue(activeInputId, `${current}${spacer}${finalText}`.trim());
-      showToast(t("textAdded"));
+      speechSessionBuffer = speechSessionBuffer ? `${speechSessionBuffer} ${finalText}`.trim() : finalText;
     };
 
     speechRecognition.onerror = (event) => {
@@ -1296,6 +1309,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
     speechRecognition.onend = () => {
       debug("browser speech ended");
       if (!recording) {
+        flushSpeechSessionToInput();
         setRecorderButtonState(false);
         setReady();
         return;
@@ -1329,6 +1343,8 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   }
   activeInputId = startBtn?.dataset?.target || activeInputId;
   activeStartButton = startBtn || null;
+  speechSessionStartText = readInputValue(activeInputId);
+  speechSessionBuffer = "";
   recording = true;
   recordingStartedAtMs = Date.now();
   startCountdown();
