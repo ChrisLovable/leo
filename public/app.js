@@ -885,9 +885,6 @@ function syncLangButtonsToBlend(blend) {
 }
 
 function setLogoBlend(value) {
-  if (!appLogoAfEl || !appLogoEnEl) {
-    return;
-  }
   const blend = Math.max(0, Math.min(1, value));
   logoBlend = blend;
   if (languageToggleEl) {
@@ -895,10 +892,40 @@ function setLogoBlend(value) {
   }
   const slidePx = 14;
   const vertNudge = 4;
-  appLogoAfEl.style.opacity = String(1 - blend);
-  appLogoEnEl.style.opacity = String(blend);
-  appLogoAfEl.style.transform = `translate(${-blend * slidePx}px, ${blend * vertNudge}px)`;
-  appLogoEnEl.style.transform = `translate(${(1 - blend) * slidePx}px, ${(1 - blend) * vertNudge}px)`;
+  if (appLogoAfEl) {
+    appLogoAfEl.style.opacity = String(1 - blend);
+    appLogoAfEl.style.transform = `translate(${-blend * slidePx}px, ${blend * vertNudge}px)`;
+  }
+  if (appLogoEnEl) {
+    appLogoEnEl.style.opacity = String(blend);
+    appLogoEnEl.style.transform = `translate(${(1 - blend) * slidePx}px, ${(1 - blend) * vertNudge}px)`;
+  }
+
+  // If only one layer exists (e.g. user removed the AF logo), keep the remaining layer fully visible.
+  if (!appLogoAfEl && appLogoEnEl) {
+    appLogoEnEl.style.opacity = "1";
+    appLogoEnEl.style.transform = "translate(0, 0)";
+  }
+  if (appLogoAfEl && !appLogoEnEl) {
+    appLogoAfEl.style.opacity = "1";
+    appLogoAfEl.style.transform = "translate(0, 0)";
+  }
+
+  // If these elements are videos, resume playback only when visible to avoid blank/autoplay edge cases.
+  if (appLogoAfEl && typeof appLogoAfEl.play === "function" && typeof appLogoAfEl.pause === "function") {
+    if (blend < 0.5) {
+      appLogoAfEl.play().catch(() => {});
+    } else {
+      appLogoAfEl.pause();
+    }
+  }
+  if (appLogoEnEl && typeof appLogoEnEl.play === "function" && typeof appLogoEnEl.pause === "function") {
+    if (blend >= 0.5) {
+      appLogoEnEl.play().catch(() => {});
+    } else {
+      appLogoEnEl.pause();
+    }
+  }
   syncLangButtonsToBlend(blend);
 }
 
