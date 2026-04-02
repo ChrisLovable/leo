@@ -649,7 +649,7 @@ body {
 }
 
 .textbox-action-item[data-action="clear"] .textbox-action-icon {
-  transform: scale(1.1);
+  transform: scale(1.045);
   transform-origin: center bottom;
   margin-bottom: -7px;
 }
@@ -820,10 +820,93 @@ body {
   margin: 16px 0;
 }
 
+.info-icon-help-intro {
+  margin: 0 0 12px;
+}
+
+.info-icon-help-list {
+  margin: 0 0 8px;
+}
+
+.info-icon-help-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 12px;
+}
+
+.info-icon-help-row p {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.info-icon-help-img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
 .info-modal-close {
   margin-top: 14px;
   width: 100%;
   font-weight: 400;
+}
+
+/* iPhone compatibility warning (dismissible) */
+.ios-warning-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  box-sizing: border-box;
+  background: linear-gradient(180deg, #5c2a2a 0%, #3d1a1a 100%);
+  border-bottom: 1px solid rgba(255, 200, 200, 0.35);
+  color: #fff5f5;
+  font-family: var(--font-af);
+  font-size: 0.9rem;
+  line-height: 1.35;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.ios-warning-banner.hidden {
+  display: none !important;
+}
+
+body.has-ios-warning-banner {
+  padding-top: calc(48px + env(safe-area-inset-top, 0px));
+}
+
+.ios-warning-banner-text {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.ios-warning-banner-close {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ios-warning-banner-close:active {
+  background: rgba(255, 255, 255, 0.28);
 }
 
 .admin-stats-panel {

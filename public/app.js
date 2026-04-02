@@ -113,6 +113,9 @@ const MESSAGES = {
     noTextToCopy: "Geen teks om te kopieer",
     copied: "Gekopieer",
     copyFailed: "Kopieer het misluk",
+    pasteEmpty: "Niks in knipbord om te plak nie",
+    pasteFailed: "Plak het misluk — gee asseblief knipbord-toegang",
+    pasteIosHint: "Op iPhone: tik in die teksveld, hou vas, kies Plak",
     whatsappOpened: "WhatsApp oopgemaak",
     whatsappFallback: "WhatsApp nie beskikbaar nie, teks is gekopieer",
     appShareOpened: "App-skakel oop in WhatsApp",
@@ -155,6 +158,8 @@ const RECORDING_LIMIT_MS = 60000;
 let countdownInterval = null;
 let startPending = false;
 let startAttemptId = 0;
+/** iOS: browser STT session started via prefer-webkit path (stopRecording must treat like fallback). */
+let iosBrowserSpeechSession = false;
 /** 0 = Afrikaans logo, 1 = English — drives crossfade + slide */
 let logoBlend = 0;
 let logoLastTapAt = 0;
@@ -1291,6 +1296,10 @@ function bindAiButtons() {
   });
 }
 
+function isIOS() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent);
+}
+
 async function startRecording(startBtn) {
   if (recording) {
     if (activeStartButton === startBtn) {
@@ -1299,6 +1308,25 @@ async function startRecording(startBtn) {
       if (elapsed > 700) {
         stopRecording();
       }
+    }
+    return;
+  }
+
+  const hasBrowserSpeechGlobal = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  if (isIOS() && hasBrowserSpeechGlobal) {
+    const attemptId = ++startAttemptId;
+    startPending = true;
+    activeStartButton = startBtn || null;
+    setRecorderButtonState(true);
+    setBusy(t("listening"));
+    const started = startBrowserRecognition(startBtn, attemptId);
+    if (started) {
+      iosBrowserSpeechSession = true;
+    } else {
+      iosBrowserSpeechSession = false;
+      startPending = false;
+      setRecorderButtonState(false);
+      setReady();
     }
     return;
   }
@@ -1399,13 +1427,14 @@ function stopRecording() {
     startAttemptId += 1;
     startPending = false;
     recording = false;
-    if (useBrowserSpeechFallback && speechRecognition) {
+    if ((useBrowserSpeechFallback || iosBrowserSpeechSession) && speechRecognition) {
       try {
         speechRecognition.abort();
       } catch (_error) {
         /* ignore */
       }
     }
+    iosBrowserSpeechSession = false;
     setRecorderButtonState(false);
     setReady();
     debug("stop pressed during pending start");
@@ -1417,12 +1446,13 @@ function stopRecording() {
     debug("stop pressed while idle; UI reset");
     return;
   }
-  if (useBrowserSpeechFallback && speechRecognition) {
+  if ((useBrowserSpeechFallback || iosBrowserSpeechSession) && speechRecognition) {
     // Mark stopped before stop() so onend can tell user intent from silence-driven end.
     recording = false;
     try {
       speechRecognition.stop();
     } catch (_error) {
+      iosBrowserSpeechSession = false;
       setRecorderButtonState(false);
       setReady();
     }
@@ -1491,6 +1521,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
         return;
       }
       recording = false;
+      iosBrowserSpeechSession = false;
       clearCountdown();
       setRecorderButtonState(false);
       setReady();
@@ -1499,6 +1530,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
     speechRecognition.onend = () => {
       debug("browser speech ended");
       if (!recording) {
+        iosBrowserSpeechSession = false;
         flushSpeechSessionToInput();
         setRecorderButtonState(false);
         setReady();
@@ -1517,6 +1549,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
         } catch (error) {
           debug(`browser speech restart failed: ${error?.message || "unknown error"}`);
           recording = false;
+          iosBrowserSpeechSession = false;
           clearCountdown();
           setRecorderButtonState(false);
           setReady();
@@ -1558,6 +1591,19 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   }
 }
 
+function getSupportedMimeType() {
+  const candidates = ["audio/mp4", "audio/aac", "audio/webm", "audio/ogg", ""];
+  for (const type of candidates) {
+    if (type === "") {
+      return "";
+    }
+    if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type)) {
+      return type;
+    }
+  }
+  return "";
+}
+
 async function ensureRecorder() {
   if (mediaRecorder && isRecorderUsable()) {
     debug("media recorder reused");
@@ -1574,8 +1620,9 @@ async function ensureRecorder() {
   mediaStream = null;
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    mediaRecorder = MediaRecorder.isTypeSupported("audio/webm")
-      ? new MediaRecorder(mediaStream, { mimeType: "audio/webm" })
+    const mimeType = getSupportedMimeType();
+    mediaRecorder = mimeType
+      ? new MediaRecorder(mediaStream, { mimeType })
       : new MediaRecorder(mediaStream);
 
     mediaRecorder.ondataavailable = (event) => {
@@ -1585,7 +1632,8 @@ async function ensureRecorder() {
     };
 
     mediaRecorder.onstop = async () => {
-      const blob = new Blob(audioChunks, { type: "audio/webm" });
+      const blobType = mediaRecorder?.mimeType || mimeType || "audio/webm";
+      const blob = new Blob(audioChunks, { type: blobType });
       debug(`recording stopped, blob bytes=${blob.size}`);
       await appendTranscription(blob);
       setReady();
@@ -1713,25 +1761,47 @@ async function copyFrom(id) {
     await navigator.clipboard.writeText(text);
     showToast(t("copied"));
   } catch (_error) {
-    showToast(t("copyFailed"));
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast(ok ? t("copied") : t("copyFailed"));
+    } catch (_e2) {
+      showToast(t("copyFailed"));
+    }
   }
 }
 
 async function pasteTo(id) {
-  const target = getInputById(id);
+  const target = document.getElementById(id);
   if (!target) return;
+  target.focus();
+  if (isIOS()) {
+    showToast(t("pasteIosHint"));
+    return;
+  }
   try {
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+      showToast(t("pasteFailed"));
+      return;
+    }
     const pastedText = await navigator.clipboard.readText();
-    if (!pastedText) {
-      showToast(t("addTextFirst"));
+    if (pastedText == null || pastedText === "") {
+      showToast(t("pasteEmpty"));
       return;
     }
     const next = target.value ? `${target.value}\n${pastedText}` : pastedText;
     setInputValue(id, next);
     updateClearButtonStates();
     showToast(t("textAdded"));
-  } catch (err) {
-    showToast(t("copyFailed"));
+  } catch (_err) {
+    showToast(t("pasteFailed"));
   }
 }
 

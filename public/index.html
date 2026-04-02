@@ -5,17 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#000000">
   <title data-i18n="appTitle">Dikta-Tor: Ons taal. Ons tor.</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/logo192.png">
-  <link rel="apple-touch-icon" sizes="192x192" href="/logo192.png">
-  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Libre+Baskerville:ital@0;1&family=Playfair+Display:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+  <div id="ios-warning-banner" class="ios-warning-banner hidden" role="alert" aria-hidden="true">
+    <p class="ios-warning-banner-text">Ongelukkig kan Dikta-Tor nie op iOS (iPhone) werk nie.</p>
+    <button type="button" class="ios-warning-banner-close" id="ios-warning-banner-close" aria-label="Maak toe">×</button>
+  </div>
   <div id="recording-timer" class="recording-timer" style="display: none;" aria-live="polite" role="status">
     <span class="recording-timer-text">60</span>
     <div class="recording-timer-track"><div class="recording-timer-fill"></div></div>
@@ -30,9 +35,9 @@
         <div class="hero-input-wrap input-record-shell" style="margin-top:10px;">
           <textarea id="diktafoon-text" class="input-box" placeholder="Tik of praat jou hart uit..." data-i18n-placeholder="dictationPlaceholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>
           <div class="textbox-actions-card" aria-label="Teks aksies">
-            <button type="button" class="textbox-action-item" data-action="whatsapp" data-target="diktafoon-text" aria-label="Kopieer na WhatsApp">
-              <span class="textbox-action-label">WhatsApp</span>
-              <img class="textbox-action-icon" src="/walogo1.png" alt="" />
+            <button type="button" class="textbox-action-item" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">
+              <span class="textbox-action-label">Info</span>
+              <img class="textbox-action-icon" src="/infologo.png" alt="" />
             </button>
             <button type="button" class="textbox-action-item" data-action="copy" data-target="diktafoon-text" aria-label="Kopieer teks">
               <span class="textbox-action-label">Kopieer</span>
@@ -46,9 +51,9 @@
               <span class="textbox-action-label">Vee uit</span>
               <img class="textbox-action-icon" src="/broom.png" alt="" />
             </button>
-            <button type="button" class="textbox-action-item" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">
-              <span class="textbox-action-label">Info</span>
-              <img class="textbox-action-icon" src="/infologo.png" alt="" />
+            <button type="button" class="textbox-action-item" data-action="whatsapp" data-target="diktafoon-text" aria-label="Kopieer na WhatsApp">
+              <span class="textbox-action-label">WhatsApp</span>
+              <img class="textbox-action-icon" src="/walogo1.png" alt="" />
             </button>
             <button type="button" class="textbox-action-item" data-action="share-app" aria-label="Deel app">
               <span class="textbox-action-label">Deel</span>
@@ -188,6 +193,31 @@
         <p><strong>Afrikaans of Engels — jy kies</strong></p>
         <p>Bo-aan die skerm kies jy die taal waarin jy jou resultaat wil hê: Afrikaans of Engels.</p>
         <p>Dit beteken jy kan in Afrikaans dikteer, maar Engels kies as uitsettaal. Jy praat een keer, en Dikta-Tor lewer die antwoord in die taal van jou keuse.</p>
+        <hr />
+        <p><strong>Knoppies onder die teksveld</strong></p>
+        <p class="info-icon-help-intro">Langs die teksveld is ’n paar nuttige knoppies. (Die blou <strong>i</strong>-knoppie open hierdie venster.)</p>
+        <div class="info-icon-help-list">
+          <div class="info-icon-help-row">
+            <img src="/copy.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
+            <p><strong>K:</strong> Kopieer die teks wat in die teksveld is.</p>
+          </div>
+          <div class="info-icon-help-row">
+            <img src="/paste.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
+            <p><strong>P:</strong> Plak wat in die foon/rekenaar se geheue is.</p>
+          </div>
+          <div class="info-icon-help-row">
+            <img src="/broom.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
+            <p><strong>Broom:</strong> Vee uit wat in die teksveld is.</p>
+          </div>
+          <div class="info-icon-help-row">
+            <img src="/walogo1.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
+            <p><strong>WhatsApp:</strong> Stuur die teksveld se inhoud aan iemand deur WhatsApp.</p>
+          </div>
+          <div class="info-icon-help-row">
+            <img src="/share.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
+            <p><strong>Deel:</strong> Deel hierdie app met ander deur WhatsApp.</p>
+          </div>
+        </div>
         <hr />
         <p><strong>Wat kan Dikta-Tor doen?</strong></p>
         <p>Dikta-Tor het vier hooffunksies.</p>

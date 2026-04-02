@@ -1,11 +1,11 @@
-const CACHE_NAME = "dikta-tor-shell-v36";
+const CACHE_NAME = "dikta-tor-shell-v42";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
   "/api.js",
-  "/manifest.webmanifest",
+  "/manifest.json",
 ];
 
 self.addEventListener("install", (event) => {

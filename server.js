@@ -1,7 +1,7 @@
 /**
  * Billing / usage (authoritative totals live in vendor consoles — not in app logs):
  * - OpenAI: https://platform.openai.com/usage
- * - ElevenLabs: https://elevenlabs.io/app/usage (Speech-to-text / Scribe as configured in transcribeElevenLabs)
+ * - ElevenLabs: https://elevenlabs.io/app/usage (optional; health/config only if ELEVENLABS_API_KEY is set)
  */
 require("dotenv").config();
 const express = require("express");
@@ -362,16 +362,15 @@ app.post("/api/transcribe", async (req, res) => {
       return res.status(400).json({ error: "No audio body received." });
     }
 
-    const text = await transcribeElevenLabs(audioBuffer, mimeType);
-    usageStats.elevenLabsRequests += 1;
-    usageStats.elevenLabsAudioBytes += audioBuffer.length;
+    const text = await transcribeOpenAiWhisper(audioBuffer, mimeType);
+    usageStats.openAiRequests += 1;
     void logAiUsageToSupabase("transcribe", {
-      elevenlabs_requests_inc: 1,
-      elevenlabs_audio_bytes_inc: audioBuffer.length,
+      openai_requests_inc: 1,
+      openai_tokens_inc: 0,
     });
     console.log(
       JSON.stringify({
-        diktaTor: "elevenlabs_stt",
+        diktaTor: "openai_whisper_stt",
         audioBytes: audioBuffer.length,
         mimeType,
       }),
@@ -470,29 +469,39 @@ app.listen(port, host, () => {
   console.log(`Server listening on http://${host}:${port}`);
 });
 
-async function transcribeElevenLabs(audioBuffer, mimeType) {
-  const key = process.env.ELEVENLABS_API_KEY;
+function whisperFilenameForMime(mimeType) {
+  const m = String(mimeType || "").toLowerCase();
+  if (m.includes("mp4") || m.includes("m4a")) return "speech.m4a";
+  if (m.includes("webm")) return "speech.webm";
+  if (m.includes("ogg")) return "speech.ogg";
+  if (m.includes("wav")) return "speech.wav";
+  if (m.includes("mpeg") || m.includes("mp3")) return "speech.mp3";
+  return "speech.webm";
+}
+
+async function transcribeOpenAiWhisper(audioBuffer, mimeType) {
+  const key = process.env.OPENAI_API_KEY;
   if (!key) {
-    throw new Error("Missing ELEVENLABS_API_KEY");
+    throw new Error("Missing OPENAI_API_KEY");
   }
 
   const form = new FormData();
   const blob = new Blob([audioBuffer], { type: mimeType });
-  form.append("file", blob, "speech.webm");
-  form.append("model_id", "scribe_v1");
-  form.append("language_code", "afr");
+  form.append("file", blob, whisperFilenameForMime(mimeType));
+  form.append("model", "whisper-1");
+  form.append("language", "af");
 
-  const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
+  const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST",
     headers: {
-      "xi-api-key": key,
+      Authorization: `Bearer ${key}`,
     },
     body: form,
   });
 
   if (!response.ok) {
     const raw = await response.text();
-    throw new Error(`ElevenLabs error: ${raw}`);
+    throw new Error(`OpenAI error: ${raw}`);
   }
 
   const data = await response.json();
