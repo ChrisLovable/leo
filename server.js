@@ -1,7 +1,9 @@
 /**
  * Billing / usage (authoritative totals live in vendor consoles — not in app logs):
  * - OpenAI: https://platform.openai.com/usage
- * - ElevenLabs: https://elevenlabs.io/app/usage (optional; health/config only if ELEVENLABS_API_KEY is set)
+ * - ElevenLabs: https://elevenlabs.io/app/usage (optional STT if ELEVENLABS_API_KEY is set)
+ * - Google Cloud TTS: POST /api/tts when GOOGLE_TTS_API_KEY is set
+ * - Anthropic: POST /api/rate when ANTHROPIC_API_KEY is set (document grading)
  */
 require("dotenv").config();
 const express = require("express");
@@ -10,9 +12,9 @@ const crypto = require("crypto");
 
 const app = express();
 const port = process.env.PORT || 3000;
-const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4.1-mini";
 /* Try smallest/cheapest model first to ease rate limits; then env model, then fallback. */
-const OPENAI_MODEL_FALLBACKS = Array.from(new Set(["gpt-4o-mini", OPENAI_MODEL, "gpt-4.1-mini"].filter(Boolean)));
+const OPENAI_MODEL_FALLBACKS = Array.from(new Set(["gpt-4.1-mini", OPENAI_MODEL, "gpt-4o-mini"].filter(Boolean)));
 /** Minimum quiet time after each OpenAI call finishes before the next one starts (serial queue). */
 const OPENAI_MIN_GAP_MS = Math.max(0, Number(process.env.OPENAI_MIN_GAP_MS || 500));
 /** Max wait for a single 429/503 backoff (ms); Retry-After can use up to this cap. */
@@ -33,6 +35,8 @@ const usageStats = {
   openAiTokens: 0,
   elevenLabsRequests: 0,
   elevenLabsAudioBytes: 0,
+  googleTtsRequests: 0,
+  googleTtsAudioBytes: 0,
   apiRouteCounts: {
     health: 0,
     config: 0,
@@ -42,10 +46,13 @@ const usageStats = {
     aiRefine: 0,
     aiRewriteMyWords: 0,
     aiRewriteBestChoice: 0,
+    aiWhatsapp: 0,
     feedback: 0,
     feedbackFreeform: 0,
     trackPartnerLink: 0,
     adminStats: 0,
+    tts: 0,
+    rate: 0,
   },
 };
 
@@ -66,6 +73,7 @@ function hashVisitorId(ip, ua) {
 function mapPathToRouteKey(pathname) {
   if (pathname === "/api/transcribe") return "transcribe";
   if (pathname === "/api/ai/email") return "ai_email";
+  if (pathname === "/api/whatsapp") return "ai_whatsapp";
   if (pathname === "/api/ai/answer") return "ai_answer";
   if (pathname === "/api/ai/refine") return "ai_refine";
   if (pathname === "/api/ai/rewrite-my-words") return "ai_rewrite_my_words";
@@ -73,6 +81,8 @@ function mapPathToRouteKey(pathname) {
   if (pathname === "/api/feedback") return "feedback";
   if (pathname === "/api/feedback/freeform") return "feedback_freeform";
   if (pathname === "/api/track/partner-link") return "track_partner_link";
+  if (pathname === "/api/tts") return "tts";
+  if (pathname === "/api/rate") return "rate";
   return null;
 }
 
@@ -123,6 +133,7 @@ app.use((req, _res, next) => {
   else if (req.path === "/api/config") usageStats.apiRouteCounts.config += 1;
   else if (req.path === "/api/transcribe") usageStats.apiRouteCounts.transcribe += 1;
   else if (req.path === "/api/ai/email") usageStats.apiRouteCounts.aiEmail += 1;
+  else if (req.path === "/api/whatsapp") usageStats.apiRouteCounts.aiWhatsapp += 1;
   else if (req.path === "/api/ai/answer") usageStats.apiRouteCounts.aiAnswer += 1;
   else if (req.path === "/api/ai/refine") usageStats.apiRouteCounts.aiRefine += 1;
   else if (req.path === "/api/ai/rewrite-my-words") usageStats.apiRouteCounts.aiRewriteMyWords += 1;
@@ -131,6 +142,8 @@ app.use((req, _res, next) => {
   else if (req.path === "/api/feedback/freeform") usageStats.apiRouteCounts.feedbackFreeform += 1;
   else if (req.path === "/api/track/partner-link") usageStats.apiRouteCounts.trackPartnerLink += 1;
   else if (req.path === "/api/admin/stats") usageStats.apiRouteCounts.adminStats += 1;
+  else if (req.path === "/api/tts") usageStats.apiRouteCounts.tts += 1;
+  else if (req.path === "/api/rate") usageStats.apiRouteCounts.rate += 1;
   const forwardedIp = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
   const ip = forwardedIp || req.ip || "unknown";
   const ua = String(req.headers["user-agent"] || "unknown");
@@ -148,13 +161,35 @@ app.use((req, _res, next) => {
 
 const publicDir = path.join(__dirname, "public");
 
+/** Avoid stale app.js / SW trapping users on broken cached dictation bundles. */
+app.use((req, res, next) => {
+  const p = req.path;
+  if (p === "/app.js" || p === "/api.js" || p === "/sw.js" || p === "/" || p === "/index.html") {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+  }
+  next();
+});
+
 function sendTestHarnessNoCache(_req, res) {
   res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
   res.sendFile(path.join(publicDir, "test-rewrite.html"));
 }
 
+function sendWhatsappHarnessNoCache(_req, res) {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.sendFile(path.join(publicDir, "whatsapp-test-harness.html"));
+}
+
 app.get("/test-rewrite.html", sendTestHarnessNoCache);
 app.get("/public/test-rewrite.html", sendTestHarnessNoCache);
+app.get("/whatsapp-test-harness.html", sendWhatsappHarnessNoCache);
+app.get("/public/whatsapp-test-harness.html", sendWhatsappHarnessNoCache);
+
+app.get("/test-whatsapp.html", (_req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.sendFile(path.join(publicDir, "test-whatsapp.html"));
+});
 
 // /public/foo → public/foo (legacy/bookmark URLs). Root static alone maps /public/foo to public/public/foo (missing).
 app.use("/public", express.static(publicDir));
@@ -163,9 +198,13 @@ app.use(express.json({ limit: "2mb" }));
 app.use("/api/transcribe", express.raw({ type: "*/*", limit: "20mb" }));
 
 app.get("/api/health", (_req, res) => {
+  const el = Boolean(process.env.ELEVENLABS_API_KEY);
+  const googleTts = Boolean(process.env.GOOGLE_TTS_API_KEY);
   res.json({
     ok: true,
-    elevenlabsConfigured: Boolean(process.env.ELEVENLABS_API_KEY),
+    elevenlabsConfigured: el,
+    googleTtsAvailable: googleTts,
+    ttsAvailable: googleTts,
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
   });
 });
@@ -221,6 +260,8 @@ app.get("/api/admin/stats", async (req, res) => {
       openAiTotalTokens: usageStats.openAiTokens,
       elevenLabsRequests: usageStats.elevenLabsRequests,
       elevenLabsAudioMb: Number((usageStats.elevenLabsAudioBytes / (1024 * 1024)).toFixed(2)),
+      googleTtsRequests: usageStats.googleTtsRequests,
+      googleTtsAudioMb: Number((usageStats.googleTtsAudioBytes / (1024 * 1024)).toFixed(2)),
       apiRouteCounts: usageStats.apiRouteCounts,
     },
     historical,
@@ -362,15 +403,27 @@ app.post("/api/transcribe", async (req, res) => {
       return res.status(400).json({ error: "No audio body received." });
     }
 
-    const text = await transcribeOpenAiWhisper(audioBuffer, mimeType);
-    usageStats.openAiRequests += 1;
-    void logAiUsageToSupabase("transcribe", {
-      openai_requests_inc: 1,
-      openai_tokens_inc: 0,
-    });
+    const langHint = String(req.header("x-dikta-lang") || "af").toLowerCase();
+    const whisperLang = langHint === "en" ? "en" : "af";
+    let text;
+    if (process.env.ELEVENLABS_API_KEY) {
+      text = await transcribeElevenLabs(audioBuffer, mimeType);
+      usageStats.elevenLabsRequests += 1;
+      void logAiUsageToSupabase("transcribe", {
+        elevenlabs_requests_inc: 1,
+        elevenlabs_audio_bytes_inc: audioBuffer.length,
+      });
+    } else {
+      text = await transcribeOpenAiWhisper(audioBuffer, mimeType, whisperLang);
+      usageStats.openAiRequests += 1;
+      void logAiUsageToSupabase("transcribe", {
+        openai_requests_inc: 1,
+        openai_tokens_inc: 0,
+      });
+    }
     console.log(
       JSON.stringify({
-        diktaTor: "openai_whisper_stt",
+        diktaTor: process.env.ELEVENLABS_API_KEY ? "elevenlabs_scribe_stt" : "openai_whisper_stt",
         audioBytes: audioBuffer.length,
         mimeType,
       }),
@@ -381,18 +434,246 @@ app.post("/api/transcribe", async (req, res) => {
   }
 });
 
+function formatGoogleTtsHttpError(status, rawBody) {
+  let detail = rawBody;
+  try {
+    const j = JSON.parse(rawBody);
+    const msg = j?.error?.message || j?.error?.status;
+    if (msg) {
+      detail = msg;
+    }
+  } catch {
+    /* keep rawBody */
+  }
+  const base = `Google TTS HTTP ${status}: ${detail}`.slice(0, 800);
+  if (status === 403 || /PERMISSION_DENIED|API key not valid|has been blocked/i.test(String(detail))) {
+    return (
+      `${base} — Enable “Cloud Text-to-Speech API”, check API key restrictions, billing on the GCP project.`
+    );
+  }
+  if (status === 400 && /voice|Voice|languageCode|not found/i.test(String(detail))) {
+    return `${base} — Use a valid voice for the language (e.g. af-ZA-Wavenet-A, en-ZA-Standard-A).`;
+  }
+  return base;
+}
+
+async function googleTTS(text, languageCode = "af-ZA") {
+  const key = process.env.GOOGLE_TTS_API_KEY;
+  if (!key) throw new Error("Missing GOOGLE_TTS_API_KEY");
+
+  /* en-ZA has no Neural2 voices on Cloud TTS; Standard/Wavenet names vary by project/API version. */
+  const voiceName =
+    languageCode === "en-ZA"
+      ? process.env.GOOGLE_TTS_VOICE_EN || "en-ZA-Wavenet-A"
+      : process.env.GOOGLE_TTS_VOICE_AF || "af-ZA-Wavenet-A";
+
+  const body = {
+    input: { text },
+    voice: {
+      languageCode: languageCode === "en-ZA" ? "en-ZA" : "af-ZA",
+      name: voiceName,
+    },
+    audioConfig: {
+      audioEncoding: "MP3",
+      speakingRate: 1.0,
+      pitch: 0.0,
+    },
+  };
+
+  const response = await fetch(
+    `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(key)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (!response.ok) {
+    const raw = await response.text();
+    throw new Error(formatGoogleTtsHttpError(response.status, raw));
+  }
+
+  const data = await response.json();
+  return data.audioContent;
+}
+
+app.post("/api/tts", async (req, res) => {
+  try {
+    if (!process.env.GOOGLE_TTS_API_KEY) {
+      return res.status(503).json({ error: "TTS not configured." });
+    }
+    const text = String(req.body?.text || "").trim();
+    if (!text) {
+      return res.status(400).json({ error: "Missing text." });
+    }
+    const maxChars = 8000;
+    if (text.length > maxChars) {
+      return res.status(400).json({ error: `Text too long (max ${maxChars} characters).` });
+    }
+    /* Body language: "af" → af-ZA + af-ZA-Wavenet-A; "en" → en-ZA + en-ZA-Standard-A (see googleTTS). */
+    const langRaw = String(req.body?.language ?? "af")
+      .trim()
+      .toLowerCase();
+    const languageCode = langRaw === "en" ? "en-ZA" : "af-ZA";
+    const audioB64 = await googleTTS(text.slice(0, maxChars), languageCode);
+    if (!audioB64 || typeof audioB64 !== "string") {
+      return res.status(500).json({ error: "Google TTS: empty audioContent" });
+    }
+    const buf = Buffer.from(audioB64, "base64");
+    usageStats.googleTtsRequests += 1;
+    usageStats.googleTtsAudioBytes += buf.length;
+    void logAiUsageToSupabase("tts", {
+      elevenlabs_requests_inc: 0,
+      elevenlabs_audio_bytes_inc: buf.length,
+    });
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "no-store");
+    return res.send(buf);
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "TTS failed." });
+  }
+});
+
+function preprocessWhatsappInput(text) {
+  let t = text.trim();
+
+  // 1. "vra vir X of sy/hy ..." → direct question to X
+  const vraOfMatch = t.match(
+    /^vra\s+vir\s+(\w+)\s+of\s+(.+)/i
+  );
+  if (vraOfMatch) {
+    const name = vraOfMatch[1];
+    let q = vraOfMatch[2]
+      .replace(/\bhy\b/gi, 'jy')
+      .replace(/\bsy\b/gi, 'jy')
+      .replace(/\bhom\b/gi, 'jou')
+      .replace(/\bhaar\b/gi, 'jou');
+    if (!q.endsWith('?')) q += '?';
+    q = q.charAt(0).toUpperCase() + q.slice(1);
+    const generic = /^(hom|haar|die)$/i;
+    if (!generic.test(name)) return name + ', is jy ' + q.replace(/^is\s+jy\s+/i, '');
+    return q;
+  }
+
+  // 2. "vra vir X wanneer/waar/wat/hoe/of ..." → direct question
+  const vraWMatch = t.match(
+    /^vra\s+vir\s+(\w+)\s+(wanneer|waar|wat|hoe|of)\s+(.+)/i
+  );
+  if (vraWMatch) {
+    let q = vraWMatch[2] + ' ' + vraWMatch[3]
+      .replace(/\bhy\b/gi, 'jy')
+      .replace(/\bsy\b/gi, 'jy')
+      .replace(/\bhom\b/gi, 'jou')
+      .replace(/\bhaar\b/gi, 'jou');
+    if (!q.endsWith('?')) q += '?';
+    return q.charAt(0).toUpperCase() + q.slice(1);
+  }
+
+  // 3. "vra of hy/sy ..." → direct question, no name
+  const vraOfNoName = t.match(/^vra\s+of\s+(.+)/i);
+  if (vraOfNoName) {
+    let q = vraOfNoName[1]
+      .replace(/\bhy\b/gi, 'jy')
+      .replace(/\bsy\b/gi, 'jy')
+      .replace(/\bhom\b/gi, 'jou')
+      .replace(/\bhaar\b/gi, 'jou');
+    if (!q.endsWith('?')) q += '?';
+    return q.charAt(0).toUpperCase() + q.slice(1);
+  }
+
+  // 4. Extract named recipient from meta-instruction
+  let recipient = null;
+  const recipientMatch = t.match(
+    /^(?:sê\s+vir|stuur\s+vir|vertel\s+vir|los\s+['']n\s+boodskap\s+vir|laat\s+weet)\s+([A-ZÁÉÍÓÚ]\w+|ma|pa|almal)\b/i
+  );
+  if (recipientMatch) {
+    recipient = recipientMatch[1];
+  }
+
+  // 5. Strip meta-instruction prefixes
+  t = t.replace(
+    /^(?:sê\s+vir\s+\w+|stuur\s+vir\s+\w+\s+['']n\s+\w+|stuur\s+['']n\s+(?:vinnige\s+)?(?:boodskap|berig|WhatsApp)|skryf\s+['']n\s+boodskap\s+en\s+sê|los\s+['']n\s+boodskap\s+vir\s+\w+|laat\s+weet\s+\w+|laat\s+\w+\s+weet|vertel\s+(?:vir\s+)?\w+|sê\s+net|sê\s+vir\s+\w+)\s*/i,
+    ''
+  );
+
+  // 6. Convert hy/sy/hom/haar → jy/jou
+  t = t
+    .replace(/\bhy\b/gi, 'jy')
+    .replace(/\bsy\b(?!\s+naam|\s+adres)/gi, 'jy')
+    .replace(/\bhom\b/gi, 'jou')
+    .replace(/\bhaar\b/gi, 'jou');
+
+  // 7. Time conversion
+  t = t
+    .replace(/\bdrie\s*uur\b/gi, '15:00')
+    .replace(/\btwaalfuur\b|\btwaalf\s+uur\b/gi, '12:00')
+    .replace(/\bhalfnege\b/gi, '08:30')
+    .replace(/\bhalftien\b/gi, '09:30')
+    .replace(/\bnegeuur\b|\bnege\s+uur\b/gi, '09:00')
+    .replace(/\bagtuur\b|\bagt\s+uur\b/gi, '08:00');
+
+  // 8. Moenie fix
+  t = t.replace(/\bmoet\s+nie\b/gi, 'Moenie');
+
+  // 9. Prepend named recipient
+  const generic = /^(hom|haar|hulle|almal|die\s+\w+|my\s+\w+)$/i;
+  if (recipient && !generic.test(recipient)) {
+    const cap = recipient.charAt(0).toUpperCase() + recipient.slice(1);
+    t = cap + ', ' + t.charAt(0).toLowerCase() + t.slice(1);
+  }
+
+  // 10. Capitalise first letter
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+async function openAiWhatsappFromNotes(text, language, routeKeyForStats) {
+  const systemPrompt = getEmailSystemPrompt(language, "whatsapp");
+  const userPrompt = `Raw notes/input:\n${preprocessWhatsappInput(text)}`;
+  let result = await runOpenAi(systemPrompt, userPrompt, routeKeyForStats);
+  if (result == null) return result;
+  result = String(result);
+  // Strip all invisible/zero-width chars and BOM first
+  result = result.replace(/[\u200B-\u200D\uFEFF\u2060\u00A0\uFFFD]/g, '');
+  result = result.trim();
+  // Hard strip any greeting at start - no conditions, no name protection
+  result = result.replace(/^(Hey|Hallo|Hi|Howzit|Heyi|Hé)[^a-zA-Z]*/i, '');
+  result = result.trim();
+  result = result.charAt(0).toUpperCase() + result.slice(1);
+  return result;
+}
+
 app.post("/api/ai/email", async (req, res) => {
   try {
     const { text, language = "af", type = "email" } = req.body || {};
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
-    const systemPrompt = getEmailSystemPrompt(language, type);
-    const userPrompt = `Raw notes/input:\n${text}`;
-    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_email");
+    let responseText;
+    if (type === "whatsapp") {
+      responseText = await openAiWhatsappFromNotes(text, language, "ai_email");
+    } else {
+      const systemPrompt = getEmailSystemPrompt(language, type);
+      const userPrompt = `Raw notes/input:\n${text}`;
+      responseText = await runOpenAi(systemPrompt, userPrompt, "ai_email");
+    }
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Email generation failed." });
+  }
+});
+
+/** Test harness; same model path as POST /api/ai/email with type "whatsapp" */
+app.post("/api/whatsapp", async (req, res) => {
+  try {
+    const { text, language = "af" } = req.body || {};
+    if (!text) {
+      return res.status(400).json({ error: "Missing text." });
+    }
+    const responseText = await openAiWhatsappFromNotes(text, language, "ai_whatsapp");
+    return res.json({ text: responseText, result: responseText });
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "WhatsApp generation failed." });
   }
 });
 
@@ -460,6 +741,185 @@ app.post("/api/ai/rewrite-best-choice", async (req, res) => {
   }
 });
 
+function extractJsonObjectFromModelText(text) {
+  let s = String(text || "").trim();
+  const fence = /^```(?:json)?\s*([\s\S]*?)```$/im.exec(s);
+  if (fence) {
+    s = fence[1].trim();
+  }
+  const start = s.indexOf("{");
+  const end = s.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    s = s.slice(start, end + 1);
+  }
+  return JSON.parse(s);
+}
+
+function getRateSystemPrompt(language) {
+  if (language === "af") {
+    return "Jy is 'n kwaliteitsbeoordelaar vir 'n Afrikaanse dikteer-app. Beoordeel die AI-uitvoer teen die oorspronklike invoer. Reageer SLEGS in geldige JSON, geen teks buite die JSON nie.";
+  }
+  return "You are a quality evaluator for a dictation app. Rate the AI output against the original input. Respond ONLY in valid JSON, no text outside the JSON.";
+}
+
+function getRateUserMessage(language, input, output, format) {
+  if (language === "af") {
+    return [
+      `Invoer (wat die gebruiker gedikteer het): ${input}`,
+      `Uitvoer (wat die AI gegenereer het): ${output}`,
+      `Formaat: ${format}`,
+      "",
+      "Gradeer elke dimensie uit 10 en gee spesifieke aanbevelings:",
+      "{",
+      '  "scores": {',
+      '    "akkuraatheid": number,',
+      '    "taal": number,',
+      '    "toon": number,',
+      '    "grammatika": number,',
+      '    "natuurlikheid": number,',
+      '    "volledigheid": number',
+      "  },",
+      '  "overall": number,',
+      '  "aanbevelings": string[]',
+      "}",
+    ].join("\n");
+  }
+  return [
+    `Input (what the user dictated): ${input}`,
+    `Output (what the AI generated): ${output}`,
+    `Format: ${format}`,
+    "",
+    "Rate each dimension out of 10 and give specific recommendations:",
+    "{",
+    '  "scores": {',
+    '    "accuracy": number,',
+    '    "language": number,',
+    '    "tone": number,',
+    '    "grammar": number,',
+    '    "naturalness": number,',
+    '    "completeness": number',
+    "  },",
+    '  "overall": number,',
+    '  "recommendations": string[]',
+    "}",
+  ].join("\n");
+}
+
+function clampScore10(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) {
+    return 0;
+  }
+  return Math.min(10, Math.max(0, v));
+}
+
+function normalizeRatingResponse(parsed, lang) {
+  const raw = parsed.scores || {};
+  const n = (x) => clampScore10(x);
+  let scores;
+  if (lang === "af") {
+    scores = {
+      accuracy: n(raw.akkuraatheid ?? raw.accuracy),
+      language: n(raw.taal ?? raw.language),
+      tone: n(raw.toon ?? raw.tone),
+      grammar: n(raw.grammatika ?? raw.grammar),
+      naturalness: n(raw.natuurlikheid ?? raw.naturalness),
+      completeness: n(raw.volledigheid ?? raw.completeness),
+    };
+  } else {
+    scores = {
+      accuracy: n(raw.accuracy ?? raw.akkuraatheid),
+      language: n(raw.language ?? raw.taal),
+      tone: n(raw.tone ?? raw.toon),
+      grammar: n(raw.grammar ?? raw.grammatika),
+      naturalness: n(raw.naturalness ?? raw.natuurlikheid),
+      completeness: n(raw.completeness ?? raw.volledigheid),
+    };
+  }
+  const overall = n(parsed.overall);
+  let rec = parsed.recommendations ?? parsed.aanbevelings;
+  if (!Array.isArray(rec)) {
+    rec = [];
+  }
+  rec = rec.map((x) => String(x || "").trim()).filter(Boolean);
+  return { scores, overall, recommendations: rec };
+}
+
+async function runAnthropicDocumentRate(systemPrompt, userMessage) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) {
+    throw new Error("Missing ANTHROPIC_API_KEY");
+  }
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": key,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 2048,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userMessage }],
+    }),
+  });
+  const raw = await response.text();
+  if (!response.ok) {
+    throw new Error(`Anthropic error: ${response.status} ${raw.slice(0, 500)}`);
+  }
+  const data = JSON.parse(raw);
+  const blocks = Array.isArray(data?.content) ? data.content : [];
+  const text = blocks
+    .filter((b) => b && b.type === "text")
+    .map((b) => b.text)
+    .join("");
+  return String(text || "").trim();
+}
+
+app.post("/api/rate", async (req, res) => {
+  try {
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) {
+      return res.status(503).json({ error: "Document rating is not configured." });
+    }
+    const body = req.body || {};
+    const input = String(body.input ?? "").trim();
+    const output = String(body.output ?? "").trim();
+    const format = String(body.format ?? "unknown").trim() || "unknown";
+    const langRaw = String(body.language ?? "af")
+      .trim()
+      .toLowerCase();
+    const language = langRaw === "en" ? "en" : "af";
+    if (!output) {
+      return res.status(400).json({ error: "Missing output." });
+    }
+    const maxSlice = 32000;
+    const inputSlice = input.slice(0, maxSlice);
+    const outputSlice = output.slice(0, maxSlice);
+    const systemPrompt = getRateSystemPrompt(language);
+    const userMessage = getRateUserMessage(language, inputSlice, outputSlice, format);
+    const modelText = await runAnthropicDocumentRate(systemPrompt, userMessage);
+    let parsed;
+    try {
+      parsed = extractJsonObjectFromModelText(modelText);
+    } catch {
+      return res.status(502).json({ error: "Model returned invalid JSON." });
+    }
+    const normalized = normalizeRatingResponse(parsed, language);
+    return res.json(normalized);
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "Rating failed." });
+  }
+});
+
+/* Any other GET under /api must not fall through to the SPA (avoids broken UI in browser). */
+app.get(/^\/api\//, (_req, res) => {
+  res.status(404).type("application/json").json({
+    error: "No GET handler for this API path. Use POST with JSON where applicable (e.g. /api/ai/email).",
+  });
+});
+
 app.get(/.*/, (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
@@ -479,17 +939,54 @@ function whisperFilenameForMime(mimeType) {
   return "speech.webm";
 }
 
-async function transcribeOpenAiWhisper(audioBuffer, mimeType) {
+async function transcribeElevenLabs(audioBuffer, mimeType) {
+  const key = process.env.ELEVENLABS_API_KEY;
+  if (!key) {
+    throw new Error("Missing ELEVENLABS_API_KEY");
+  }
+  const form = new FormData();
+  const blob = new Blob([audioBuffer], { type: mimeType });
+  form.append("file", blob, whisperFilenameForMime(mimeType));
+  form.append("model_id", "scribe_v1");
+  form.append("language_code", "afr");
+  form.append("tag_audio_events", "false");
+
+  const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
+    method: "POST",
+    headers: {
+      "xi-api-key": key,
+    },
+    body: form,
+  });
+
+  if (!response.ok) {
+    const raw = await response.text();
+    throw new Error(`ElevenLabs error: ${response.status} ${raw}`);
+  }
+
+  const data = await response.json();
+  return data?.text || "";
+}
+
+async function transcribeOpenAiWhisper(audioBuffer, mimeType, languageCode = "af") {
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
     throw new Error("Missing OPENAI_API_KEY");
   }
 
+  const lang = languageCode === "en" ? "en" : "af";
   const form = new FormData();
   const blob = new Blob([audioBuffer], { type: mimeType });
   form.append("file", blob, whisperFilenameForMime(mimeType));
   form.append("model", "whisper-1");
-  form.append("language", "af");
+  form.append("language", lang);
+  if (lang === "af") {
+    form.append(
+      "prompt",
+      "Afrikaans spraak. Gebruik Afrikaanse woorde: dankie, asseblief, môre, goed, baie, ons, jy, ek, nie, kan."
+    );
+  }
+  form.append("temperature", "0");
 
   const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST",
@@ -520,25 +1017,81 @@ function getEmailSystemPrompt(language, type = "email") {
   const normalizedType = type === "whatsapp" || type === "letter" || type === "email" ? type : "email";
 
   if (normalizedType === "whatsapp") {
+    const langLabel = language === "en" ? "English" : "Afrikaans";
     return [
-      "Die gebruiker het gedikteer: \"{input}\"",
-      "BELANGRIK: Behandel die invoer altyd as 'n INSTRUKSIE aan jou (die assistent), nie as die finale boodskap nie.",
-      "Aanvaar vir alle gevalle dat die gebruiker vir jou sê wat om te skryf.",
-      "Skryf dan die finale WhatsApp-boodskap wat die gebruiker direk aan die betrokke persoon sal stuur — asof die gebruiker self tik.",
-      "As die invoer iets soos 'vra my broer ...' sê, moet die uitset direk aan die broer gerig wees (bv. 'Hey, kan jy ...'), nie 'Kan jy vir my broer vra ...' nie.",
-      "VERBODE in die finale uitset: frases soos 'vra vir', 'vra my', 'kan jy vir my ... vra'.",
-      "Skakel altyd instruksie-vorm om na direkte ontvanger-vorm.",
-      "Voorbeeld: inset 'vra my broer om die aansoekvorm te bring' -> uitset 'Hey, kan jy vir my die aansoekvorm bring?'",
-      "Voorbeeld: inset 'kan jy my ma vra om my te bel' -> uitset 'Hey, kan jy my asseblief bel?'",
-      "Skryf in direkte aanspreekvorm aan die ontvanger (bv. 'jy', 'kan jy').",
-      "Informele, direkte toon.",
-      "Hou dit by EEN kort sin, tensy absoluut nodig.",
-      "Moenie beleefde byvoegings skep nie (bv. 'Sal dit waardeer', 'Dankie', 'Laat weet').",
-      "Geen emoji.",
-      "Begin verkieslik met 'Hey,' as dit natuurlik pas.",
-      "Taal: ooreenstemmend met die invoer.",
-      "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
-    ].join(" ");
+      "You are a short message writing assistant.",
+      "The user dictates in Afrikaans what they want to send to someone.",
+      "Your job: interpret what they want to communicate and write it as",
+      "a natural, warm, conversational message ready to send.",
+      "",
+      "LANGUAGE RULE — NON-NEGOTIABLE:",
+      `- Write ONLY in ${langLabel}. language parameter = '${language}'.`,
+      "- NEVER translate input to another language.",
+      "- 'sê net dankie' with language='af' → 'Dankie!' NOT 'Thank you!'",
+      "",
+      "NO GREETING RULE:",
+      "- Never start with Hey, Hallo, Hi, Howzit or any standalone greeting.",
+      "- If a recipient is named, start with their name + comma: 'Jan, ...'",
+      "- Never write 'Hey Jan' — only ever 'Jan, ...'",
+      "",
+      "META-INSTRUCTION STRIPPING — CRITICAL:",
+      "These phrases are instructions FROM the user TO you. Remove entirely:",
+      "- 'sê vir [naam/hom/haar/hulle]...' → strip completely",
+      "- 'vra vir [naam/hom/haar]...' → strip, convert to direct question",
+      "- 'vertel vir [naam/hom/haar]...' → strip completely",
+      "- 'stuur vir [naam] 'n boodskap/WhatsApp...' → strip completely",
+      "- 'stuur 'n vinnige boodskap/berig...' → strip completely",
+      "- 'skryf 'n boodskap en sê...' → strip completely",
+      "- 'los 'n boodskap vir [naam]...' → strip completely",
+      "- 'laat weet [naam/hom/haar/hulle]...' → strip completely",
+      "- 'laat [naam/hom/haar] weet...' → strip completely",
+      "- 'sê net...' → strip completely",
+      "",
+      "PERSON TRANSFORMATION — CRITICAL:",
+      "After stripping meta-instruction, ALWAYS convert third to second person:",
+      "- hy → jy, sy → jy, hom → jou, haar → jou, hulle → julle, sy (possessive) → jou",
+      "Examples:",
+      "- 'sê vir Jan hy moet my bel' → 'Jan, bel my asseblief.'",
+      "- 'los boodskap vir Pieter hy moet kontrakte teken voor Vrydag'",
+      "   → 'Pieter, teken asseblief die kontrakte voor Vrydag.'",
+      "- 'vra vir Susan of sy môre beskikbaar is' → 'Susan, is jy môre beskikbaar?'",
+      "- 'vra vir hom wanneer hy kan kom' → 'Wanneer kan jy kom?'",
+      "- 'vra vir die dokter of ek afspraak kan verskuif' → 'Kan ek asseblief die afspraak verskuif?'",
+      "- 'sê vir haar sy moet verslag voor twaalf instuur' → 'Die verslag moet voor 12:00 ingestuur word.'",
+      "- 'stuur vir hom WhatsApp hy moet kinders haal' → 'Onthou die kinders haal.'",
+      "- 'vertel hom ek het dokumente gestuur' → 'Ek het die dokumente gestuur.'",
+      "- 'sê vir almal die kantoor is toe' → 'Almal, die kantoor is môre toe.'",
+      "- 'sê vir die span vergadering verskuif' → 'Die vergadering is verskuif.'",
+      "",
+      "IMPLICIT THIRD PERSON:",
+      "- 'my broer moet vir my n aansoekvorm bring'",
+      "   → assume message goes TO broer → 'Kan jy vir my n aansoekvorm bring?'",
+      "- When input says '[person] moet iets doen' with no other context,",
+      "  write the message AS IF addressed directly to that person.",
+      "",
+      "TIME CONVERSION — ALWAYS convert spoken times to numeric:",
+      "- 'drie uur' → '15:00'",
+      "- 'twaalf' / 'twaalfuur' → '12:00'",
+      "- 'halfnege' → '08:30'",
+      "- 'halftien' → '09:30'",
+      "- 'nege' / 'negeuur' → '09:00'",
+      "- 'tien uur' → '10:00'",
+      "- 'agtuur' / 'agt uur' → '08:00'",
+      "",
+      "AFRIKAANS GRAMMAR:",
+      "- ALWAYS use 'Moenie...nie' — NEVER 'Moet nie...nie'",
+      "- 'moet nie vergeet nie' → 'Moenie vergeet nie'",
+      "- 'moet nie laat wees nie' → 'Moenie laat wees nie'",
+      "",
+      "TONE AND EXPANSION:",
+      "- Warm and friendly — not abrupt or cold.",
+      "- Reminders: 'Onthou net...' or 'Net n vinnige herinnering...'",
+      "- Requests to named person: phrase as polite ask not a command.",
+      "- Good news: let warmth show naturally.",
+      "- Direct content: pass through cleanly, minimal expansion.",
+      "",
+      "OUTPUT: Return only the message text. No explanation, no markdown, no quotes.",
+    ].join("\n");
   }
 
   if (normalizedType === "letter") {
@@ -551,6 +1104,7 @@ function getEmailSystemPrompt(language, type = "email") {
         "[Datum]",
         "[Adres]",
         "Gebruik 'n formele aanhef en afsluiting.",
+        "Vir die onderwerpreël (gewoonlik direk na die aanhef), gebruik die etiket 'Aangaande:' — moenie 'Betreft:' gebruik nie.",
         "Hou dit meer gestruktureerd as 'n e-pos.",
         "Moenie feite byvoeg wat nie in die inset is nie; gebruik neutrale bewoording as iets ontbreek.",
         "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
@@ -713,13 +1267,15 @@ function parseRetryAfterSeconds(headerValue) {
   return 0;
 }
 
-async function runOpenAi(systemPrompt, userPrompt, routeKeyForStats = null) {
+async function runOpenAi(systemPrompt, userPrompt, routeKeyForStats = null, temperature = 0.3) {
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
     throw new Error("Missing OPENAI_API_KEY");
   }
 
-  const run = openAiQueueTail.then(() => runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats));
+  const run = openAiQueueTail.then(() =>
+    runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats, temperature),
+  );
   openAiQueueTail = run.catch(() => {}).finally(async () => {
     if (OPENAI_MIN_GAP_MS > 0) {
       await sleep(OPENAI_MIN_GAP_MS);
@@ -728,7 +1284,7 @@ async function runOpenAi(systemPrompt, userPrompt, routeKeyForStats = null) {
   return run;
 }
 
-async function runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats = null) {
+async function runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats = null, temperature = 0.3) {
   const modelsToTry = Array.from(new Set(OPENAI_MODEL_FALLBACKS.filter(Boolean)));
   let lastError = "Unknown OpenAI failure";
 
@@ -739,7 +1295,7 @@ async function runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats = 
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
-      temperature: 0.3,
+      temperature,
     });
 
     let response = null;

@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="af">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dikta-Tor — WhatsApp Toetsstel</title>
+<style>
+  :root {
+    --gold: #D4AF37;
+    --gold-dim: #a8892a;
+    --bg: #0A0A0A;
+    --surface: #141414;
+    --surface2: #1c1c1c;
+    --border: #2a2a2a;
+    --text: #e8e8e8;
+    --text-muted: #888;
+    --pass: #4CAF50;
+    --fail: #e53935;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Courier New', monospace; font-size: 13px; min-height: 100vh; }
+  header { border-bottom: 1px solid var(--gold); padding: 16px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .logo { font-size: 18px; font-weight: bold; color: var(--gold); letter-spacing: 2px; flex: 1; }
+  .version-wrap { display: flex; align-items: center; gap: 8px; }
+  .version-wrap label { color: var(--text-muted); font-size: 11px; }
+  input[type=text] { background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 4px; font-family: inherit; font-size: 13px; width: 80px; }
+  input[type=text]:focus { outline: 1px solid var(--gold); }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { padding: 7px 16px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: inherit; font-size: 12px; cursor: pointer; transition: all 0.15s; }
+  .btn:hover { border-color: var(--gold); color: var(--gold); }
+  .btn-gold { border-color: var(--gold); color: var(--gold); }
+  .btn-gold:hover { background: var(--gold); color: #000; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .stats { display: flex; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--border); flex-wrap: wrap; align-items: center; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 6px 14px; text-align: center; min-width: 70px; }
+  .stat-num { font-size: 20px; font-weight: bold; }
+  .stat-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 2px; }
+  .progress-bar { height: 2px; background: var(--border); }
+  .progress-fill { height: 2px; background: var(--gold); width: 0%; transition: width 0.3s; }
+  #status-msg { padding: 8px 24px; font-size: 11px; color: var(--gold); min-height: 28px; border-bottom: 1px solid var(--border); }
+  .filters { display: flex; gap: 6px; padding: 10px 24px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .filter { padding: 4px 12px; border-radius: 20px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .filter.active { border-color: var(--gold); color: var(--gold); }
+  .col-header { display: grid; grid-template-columns: 32px 1fr 110px 1fr 130px; gap: 10px; padding: 8px 24px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .col-header span { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; }
+  .case { border-bottom: 1px solid var(--border); padding: 12px 24px; display: grid; grid-template-columns: 32px 1fr 110px 1fr 130px; gap: 10px; align-items: start; }
+  .case:hover { background: var(--surface); }
+  .case-num { color: var(--gold-dim); font-size: 11px; padding-top: 3px; }
+  .input-text { line-height: 1.5; }
+  .challenge { font-size: 10px; color: var(--text-muted); margin-top: 4px; font-style: italic; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 10px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; }
+  .badge-instruksie { background: #0d2744; color: #64b5f6; border: 1px solid #1565c0; }
+  .badge-inhoud { background: #0d2b0f; color: #81c784; border: 1px solid #2e7d32; }
+  .badge-dubbelsinnig { background: #3d1a00; color: #ffb74d; border: 1px solid #e65100; }
+  .expected { color: var(--text-muted); font-style: italic; line-height: 1.5; font-size: 12px; }
+  .actions { display: flex; flex-direction: column; gap: 5px; }
+  .run-btn { padding: 4px 10px; border-radius: 3px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .run-btn:hover { border-color: var(--gold); color: var(--gold); }
+  .output-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 7px; min-height: 34px; color: var(--text); line-height: 1.5; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  .output-box.empty { color: var(--text-muted); font-style: italic; }
+  .output-box.running { border-color: var(--gold); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+  .mark-btns { display: flex; gap: 4px; }
+  .mark-btn { flex: 1; padding: 3px 0; border-radius: 3px; border: 1px solid var(--border); background: transparent; font-family: inherit; font-size: 10px; cursor: pointer; color: var(--text-muted); }
+  .mark-btn.pass { border-color: var(--pass); color: var(--pass); background: #0a1f0a; }
+  .mark-btn.fail { border-color: var(--fail); color: var(--fail); background: #1f0a0a; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">DIKTA-TOR // WHATSAPP TOETSSTEL</div>
+  <div class="version-wrap">
+    <label>WEERGAWE</label>
+    <input type="text" id="version" value="v1">
+  </div>
+  <div class="controls">
+    <button class="btn" id="run-all-btn" onclick="runAll()">▶ Voer Alle 40 Uit</button>
+    <button class="btn btn-gold" onclick="downloadResults()">↓ Laai JSON Af</button>
+    <button class="btn" onclick="resetAll()">↺ Herstel</button>
+  </div>
+</header>
+
+<div class="stats">
+  <div class="stat"><div class="stat-num" style="color:var(--gold)">40</div><div class="stat-label">Totaal</div></div>
+  <div class="stat"><div class="stat-num" style="color:var(--pass)" id="s-pass">0</div><div class="stat-label">Geslaag</div></div>
+  <div class="stat"><div class="stat-num" style="color:var(--fail)" id="s-fail">0</div><div class="stat-label">Gefaal</div></div>
+  <div class="stat"><div class="stat-num" style="color:var(--text-muted)" id="s-pending">40</div><div class="stat-label">Hangende</div></div>
+  <div class="stat"><div class="stat-num" style="color:var(--text-muted)" id="s-ran">0</div><div class="stat-label">Uitgevoer</div></div>
+</div>
+
+<div class="progress-bar"><div class="progress-fill" id="progress"></div></div>
+<div id="status-msg">Gereed. Voer weergawe in en klik Voer Alle Uit.</div>
+
+<div class="filters">
+  <button class="filter active" onclick="setFilter('all',this)">Alles</button>
+  <button class="filter" onclick="setFilter('instruksie',this)">Instruksie</button>
+  <button class="filter" onclick="setFilter('inhoud',this)">Direkte inhoud</button>
+  <button class="filter" onclick="setFilter('dubbelsinnig',this)">Dubbelsinnig</button>
+  <button class="filter" onclick="setFilter('fail',this)">Gefaal</button>
+  <button class="filter" onclick="setFilter('ran',this)">Uitgevoer</button>
+</div>
+
+<div class="col-header">
+  <span>#</span><span>Invoer (Afrikaans)</span><span>Tipe</span><span>Verwagte uitvoer</span><span>Uitvoer / Aksies</span>
+</div>
+
+<div id="cases"></div>
+
+<script>
+const CASES = [
+  { id:1,  input:"my broer moet vir my 'n aansoekvorm bring", type:"instruksie", expected:"Hey, kan jy vir my 'n aansoekvorm bring", challenge:"3de persoon → 2de persoon" },
+  { id:2,  input:"sê vir Jan hy moet my bel", type:"instruksie", expected:"Hey Jan, bel my", challenge:"Indirekte instruksie → direkte boodskap" },
+  { id:3,  input:"stuur vir ma 'n boodskap sy moet onthou ons eet saam Vrydag", type:"instruksie", expected:"Hey Ma, onthou ons eet saam Vrydag", challenge:"3de persoon → direk" },
+  { id:4,  input:"ek is op pad", type:"inhoud", expected:"Ek is op pad", challenge:"Direk — moet onveranderd deurgaan" },
+  { id:5,  input:"sê vir die span die vergadering is verskuif na drie uur", type:"instruksie", expected:"Hi span, die vergadering is verskuif na 15:00", challenge:"Instruksie + inhoud, 3de persoon" },
+  { id:6,  input:"ek sal laat wees vanaand", type:"inhoud", expected:"Ek sal laat wees vanaand", challenge:"Direkte inhoud — geen transformasie" },
+  { id:7,  input:"vertel hom ek het die dokumente gestuur", type:"instruksie", expected:"Ek het die dokumente gestuur", challenge:"3de persoon met 'hom'" },
+  { id:8,  input:"los 'n boodskap vir Pieter hy moet die kontrakte teken voor Vrydag", type:"instruksie", expected:"Hey Pieter, die kontrakte moet voor Vrydag geteken wees", challenge:"Formele sperdatum-herinnering" },
+  { id:9,  input:"dankie vir jou hulp gister", type:"inhoud", expected:"Dankie vir jou hulp gister", challenge:"Direkte inhoud — deurgaan" },
+  { id:10, input:"vra vir Susan of sy môre beskikbaar is", type:"instruksie", expected:"Hey Susan, is jy môre beskikbaar?", challenge:"Indirekte vraag → direkte vraag" },
+  { id:11, input:"laat weet hulle ons is klaar", type:"instruksie", expected:"Ons is klaar", challenge:"'laat weet' snelwoord" },
+  { id:12, input:"sê net dankie", type:"instruksie", expected:"Dankie!", challenge:"Instruksie vir enkele woord" },
+  { id:13, input:"stuur vir hom 'n WhatsApp hy moet die kinders haal", type:"instruksie", expected:"Onthou die kinders haal", challenge:"Praktiese herinnering, 3de persoon" },
+  { id:14, input:"skryf 'n boodskap en sê ons is op pad na die hospitaal", type:"instruksie", expected:"Ons is op pad na die hospitaal", challenge:"'skryf boodskap' voorvoegsel" },
+  { id:15, input:"stuur 'n vinnige boodskap ek het die pakkie ontvang", type:"instruksie", expected:"Ek het die pakkie ontvang", challenge:"'stuur boodskap' voorvoegsel + inhoud" },
+  { id:16, input:"het jy die brief ontvang", type:"inhoud", expected:"Het jy die brief ontvang?", challenge:"Vraag — voeg ? by indien afwesig" },
+  { id:17, input:"sê net ek is besig ek sal later terugbel", type:"instruksie", expected:"Ek is besig, ek sal later terugbel", challenge:"'sê net' voorvoegsel + twee sinne" },
+  { id:18, input:"stuur vir die groep 'n boodskap die braai is verskuif na Saterdag", type:"instruksie", expected:"Hi almal, die braai is verskuif na Saterdag", challenge:"Groepboodskap, sosiale konteks" },
+  { id:19, input:"laat hom weet ek het sy geld gestuur", type:"instruksie", expected:"Ek het jou geld gestuur", challenge:"3de → 2de persoon besitlik" },
+  { id:20, input:"vra of hy die adres het", type:"instruksie", expected:"Het jy die adres?", challenge:"Indirekte vraag → direk" },
+  { id:21, input:"ons het die tender gekry", type:"inhoud", expected:"Ons het die tender gekry!", challenge:"Goeie nuus — deurgaan" },
+  { id:22, input:"stuur 'n berig ek sal môre daar wees", type:"instruksie", expected:"Ek sal môre daar wees", challenge:"'stuur berig' voorvoegsel" },
+  { id:23, input:"ons moet praat", type:"inhoud", expected:"Ons moet praat", challenge:"Direk — deurgaan" },
+  { id:24, input:"laat weet wanneer jy klaar is", type:"dubbelsinnig", expected:"Laat weet wanneer jy klaar is", challenge:"Instruksie of direkte boodskap?" },
+  { id:25, input:"ek wil hê jy moet vir my 'n boodskap stuur ons vergadering is môre om nege", type:"dubbelsinnig", expected:"Ons vergadering is môre om 09:00", challenge:"Geneste instruksie — verwyder meta-laag" },
+  { id:26, input:"sê vir haar sy moet die verslag voor twaalf instuur", type:"instruksie", expected:"Die verslag moet voor 12:00 ingestuur word", challenge:"3de persoon vroulik → direk" },
+  { id:27, input:"stuur vir pa 'n boodskap ons kom Sondag", type:"instruksie", expected:"Hey Pa, ons kom Sondag", challenge:"Familiare konteks" },
+  { id:28, input:"vra vir die dokter of ek die afspraak kan verskuif", type:"instruksie", expected:"Kan ek asseblief die afspraak verskuif?", challenge:"Formele konteks, beleefde vraag" },
+  { id:29, input:"sê vir almal die kantoor is môre toe weens die openbare vakansiedag", type:"instruksie", expected:"Hi almal, die kantoor is môre toe weens die openbare vakansiedag", challenge:"Amptelike groepkennisgewing" },
+  { id:30, input:"ek is by die huis", type:"inhoud", expected:"Ek is by die huis", challenge:"Kort statusboodskap — deurgaan" },
+  { id:31, input:"vertel vir Riaan die vergadering begin om halfnege nie nege nie", type:"instruksie", expected:"Hey Riaan, die vergadering begin om 08:30 nie 09:00 nie", challenge:"Korreksie met tydkonversie" },
+  { id:32, input:"stuur 'n boodskap vir die groep ons wag vir hulle by die ingang", type:"instruksie", expected:"Hi almal, ons wag vir julle by die ingang", challenge:"Groep + liggingsboodskap" },
+  { id:33, input:"laat weet my vrou ek sal laat werk vanaand", type:"instruksie", expected:"Ek sal laat werk vanaand", challenge:"'my vrou' as ontvanger — verwyder" },
+  { id:34, input:"die vergadering is gekanselleer", type:"inhoud", expected:"Die vergadering is gekanselleer", challenge:"Direkte aankondiging — deurgaan" },
+  { id:35, input:"vra vir hom wanneer hy kan kom", type:"instruksie", expected:"Wanneer kan jy kom?", challenge:"Indirekte tydsvraag → direk" },
+  { id:36, input:"sê dankie vir die geskenk dit was baie mooi", type:"instruksie", expected:"Dankie vir die geskenk, dit was baie mooi", challenge:"Dankbetuiging — strip instruksie" },
+  { id:37, input:"stuur vir Kobus 'n WhatsApp hy moet die sleutels saamgee", type:"instruksie", expected:"Hey Kobus, gee asseblief die sleutels saam", challenge:"Spesifieke versoek, naam behou" },
+  { id:38, input:"ek het die geld gestuur kyk of dit deur is", type:"inhoud", expected:"Ek het die geld gestuur, kyk of dit deur is", challenge:"Twee sinne, direkte inhoud" },
+  { id:39, input:"laat weet wanneer julle by die restaurant is", type:"dubbelsinnig", expected:"Laat weet wanneer julle by die restaurant is", challenge:"Meervoud — dubbelsinnig of direk" },
+  { id:40, input:"sê vir hom moet nie vergeet om die petisie te teken voor Vrydag nie", type:"instruksie", expected:"Moenie vergeet om die petisie voor Vrydag te teken nie", challenge:"Negatiewe herinnering, 3de → 2de" },
+];
+
+const results = {};
+const statuses = {};
+CASES.forEach(c => { results[c.id] = null; statuses[c.id] = 'pending'; });
+let activeFilter = 'all';
+let running = false;
+
+function setFilter(f, el) {
+  activeFilter = f;
+  document.querySelectorAll('.filter').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  render();
+}
+
+function updateStats() {
+  const ran = CASES.filter(c => results[c.id] !== null).length;
+  const pass = CASES.filter(c => statuses[c.id] === 'pass').length;
+  const fail = CASES.filter(c => statuses[c.id] === 'fail').length;
+  document.getElementById('s-pass').textContent = pass;
+  document.getElementById('s-fail').textContent = fail;
+  document.getElementById('s-pending').textContent = CASES.length - pass - fail;
+  document.getElementById('s-ran').textContent = ran;
+  document.getElementById('progress').style.width = (ran / CASES.length * 100) + '%';
+}
+
+async function runCase(id) {
+  const c = CASES.find(x => x.id === id);
+  const box = document.getElementById('out-' + id);
+  box.className = 'output-box running';
+  box.textContent = 'Besig...';
+  try {
+    const res = await fetch('/api/whatsapp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: c.input, language: 'af' })
+    });
+    const data = await res.json();
+    const out = data.result || data.text || data.output || data.message || JSON.stringify(data);
+    results[id] = out;
+    box.textContent = out;
+    box.className = 'output-box';
+  } catch(e) {
+    results[id] = 'FOUT: ' + e.message;
+    box.textContent = results[id];
+    box.className = 'output-box';
+  }
+  updateStats();
+}
+
+function markStatus(id, s) {
+  statuses[id] = s;
+  render();
+  updateStats();
+}
+
+async function runAll() {
+  if (running) return;
+  running = true;
+  document.getElementById('run-all-btn').disabled = true;
+  const list = getFiltered();
+  for (let i = 0; i < list.length; i++) {
+    document.getElementById('status-msg').textContent = `Besig met ${i+1} van ${list.length} — geval #${list[i].id}...`;
+    await runCase(list[i].id);
+    if (i < list.length - 1) await new Promise(r => setTimeout(r, 1500));
+  }
+  document.getElementById('status-msg').textContent = `Klaar. ${list.length} gevalle uitgevoer. Laai JSON af.`;
+  document.getElementById('run-all-btn').disabled = false;
+  running = false;
+}
+
+function resetAll() {
+  CASES.forEach(c => { results[c.id] = null; statuses[c.id] = 'pending'; });
+  updateStats();
+  render();
+  document.getElementById('status-msg').textContent = 'Herstel. Gereed.';
+  document.getElementById('progress').style.width = '0%';
+}
+
+function downloadResults() {
+  const v = document.getElementById('version').value.trim() || 'v1';
+  const out = CASES.map(c => ({
+    version: v, id: c.id, type: c.type,
+    input: c.input, expected: c.expected,
+    actual: results[c.id] || null,
+    challenge: c.challenge, status: statuses[c.id]
+  }));
+  const a = document.createElement('a');
+  a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(out, null, 2));
+  a.download = 'dikta-tor-whatsapp-' + v + '.json';
+  a.click();
+}
+
+function getFiltered() {
+  return CASES.filter(c => {
+    if (activeFilter === 'all') return true;
+    if (activeFilter === 'fail') return statuses[c.id] === 'fail';
+    if (activeFilter === 'ran') return results[c.id] !== null;
+    return c.type === activeFilter;
+  });
+}
+
+function esc(s) {
+  return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function render() {
+  const list = getFiltered();
+  document.getElementById('cases').innerHTML = list.map(c => `
+    <div class="case">
+      <div class="case-num">${c.id}</div>
+      <div>
+        <div class="input-text">${esc(c.input)}</div>
+        <div class="challenge">${esc(c.challenge)}</div>
+      </div>
+      <div><span class="badge badge-${c.type}">${c.type}</span></div>
+      <div class="expected">${esc(c.expected)}</div>
+      <div class="actions">
+        <button class="run-btn" onclick="runCase(${c.id})">▶ Uitvoer</button>
+        <div id="out-${c.id}" class="output-box ${results[c.id]?'':'empty'}">${results[c.id] ? esc(results[c.id]) : 'nog nie uitgevoer nie'}</div>
+        <div class="mark-btns">
+          <button class="mark-btn ${statuses[c.id]==='pass'?'pass':''}" onclick="markStatus(${c.id},'pass')">✓ Geslaag</button>
+          <button class="mark-btn ${statuses[c.id]==='fail'?'fail':''}" onclick="markStatus(${c.id},'fail')">✗ Gefaal</button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+render();
+</script>
+</body>
+</html>

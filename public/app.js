@@ -1,5 +1,7 @@
 import {
+  fetchTtsMpeg,
   getAnswerFromText,
+  rateDocument,
   refineAnswer,
   rewriteBestChoiceText,
   rewriteMyWordsText,
@@ -28,6 +30,7 @@ const i18nPlaceholderEls = Array.from(document.querySelectorAll("[data-i18n-plac
 const startButtons = Array.from(document.querySelectorAll('[data-action="start"]'));
 const stopButtons = Array.from(document.querySelectorAll('[data-action="stop"]'));
 const clearButtons = Array.from(document.querySelectorAll('[data-action="clear"]'));
+const diktafoonTtsButtons = Array.from(document.querySelectorAll('[data-action="diktafoon-tts"]'));
 const appInfoBtn = document.getElementById("app-info-btn");
 const appInfoModal = document.getElementById("app-info-modal");
 const appInfoBackdrop = document.getElementById("app-info-backdrop");
@@ -59,23 +62,23 @@ const MESSAGES = {
     langEng: "Eng",
     tabDictation: "Diktafoon",
     tabEmail: "Skryf 'n epos",
-    tabAnswer: "Antwoord 'n epos",
+    tabAnswer: "Antwoord email",
+    btnQuestion: "Vra my",
     backToDictation: "Terug na Diktafoon",
-    btnStart: "Gesels met\nDikta‑Tor",
-    btnStartListening: "Dikta-Tor luister aandagtig......",
+    btnStart: "Praat met my...",
+    btnStartListening: "..... ek luister",
     btnStop: "Moeg gepraat",
     btnClear: "Vee teks uit",
     btnCopy: "Kopieer teks",
-    modeMyWords: "Herskryf in\nmy woorde",
-    modeBestChoice: "Herskryf in\nDikta-Tor woorde",
+    modeMyWords: "Slim vertaal",
+    modeBestChoice: "Slim herskryf",
     btnWriteEmail: "Vra Dikta-Tor om epos te skryf.",
     btnCopyEmail: "Kopieer epos",
     btnAnswer: "Vra Dikta-Tor om te antwoord.",
     btnRefine: "Vra Dikta-Tor om antwoord te verfyn.",
     btnCopyAnswer: "Kopieer antwoord",
     btnWhatsapp: "Kopieer na WhatsApp",
-    btnShareAppWhatsapp: "Deel\nDikta‑Tor",
-    btnFeedback: "Evalueer Dikta-Tor",
+    btnFeedback: "Evalueer",
     btnFreeformFeedback: "Gee terugvoer",
     freeformModalTitle: "Gee terugvoer",
     freeformInfoNote:
@@ -134,17 +137,72 @@ const MESSAGES = {
     rewrittenMyWordsDone: "Teks is herskryf.",
     rewritingBestChoice: "Herskryf beste woordkeuse...",
     rewrittenBestChoiceDone: "Beste woordkeuse is klaar.",
+    btnTtsListen: "Luister een keer",
+    btnReadTextBox: "Voorlees teks in die boks",
+    ttsLoading: "Laai stem…",
+    ttsError: "Kon nie voorlees nie",
+    raterTitle: "Dokument Gradering",
+    raterLoading: "Besig om te gradeer...",
+    raterFailed: "Gradeer misluk",
+    raterCloseAria: "Sluit",
+    raterAriaRate: "Gradeer dokument",
+    raterOverallLabel: "Totaal",
+    raterRecTitle: "Aanbevelings",
+    raterDimAccuracy: "Akkuraatheid",
+    raterDimLanguage: "Taal",
+    raterDimTone: "Toon",
+    raterDimGrammar: "Grammatika",
+    raterDimNaturalness: "Natuurlikheid",
+    raterDimCompleteness: "Volledigheid",
   },
-  en: {},
+  en: {
+    raterTitle: "Document Rating",
+    raterLoading: "Rating...",
+    raterFailed: "Rating failed",
+    raterCloseAria: "Close",
+    raterAriaRate: "Rate document",
+    raterOverallLabel: "Overall",
+    raterRecTitle: "Recommendations",
+    raterDimAccuracy: "Accuracy",
+    raterDimLanguage: "Language",
+    raterDimTone: "Tone",
+    raterDimGrammar: "Grammar",
+    raterDimNaturalness: "Naturalness",
+    raterDimCompleteness: "Completeness",
+  },
 };
 
 let language = "af";
 const uiLanguage = "af";
+let serverTtsAvailable = false;
+/* Start at 1 so non-AI dictation can use TTS; AI rewrites call markDiktafoonAiOutputForTts to bump. */
+let diktafoonTtsGeneration = 1;
+let diktafoonTtsPlayedGeneration = 0;
+let diktafoonTtsBusy = false;
+let diktafoonTtsAudio = null;
+let documentRaterDiktafoonInput = "";
+let documentRaterDiktafoonFormat = "dictation";
+let documentRaterEposInput = "";
+let documentRaterAntwoordInput = "";
+
+const RATER_DIM_KEYS = ["accuracy", "language", "tone", "grammar", "naturalness", "completeness"];
+const RATER_DIM_I18N = {
+  accuracy: "raterDimAccuracy",
+  language: "raterDimLanguage",
+  tone: "raterDimTone",
+  grammar: "raterDimGrammar",
+  naturalness: "raterDimNaturalness",
+  completeness: "raterDimCompleteness",
+};
 let activeInputId = "diktafoon-text";
 let mediaRecorder = null;
 let mediaStream = null;
+/** Extra mic stream used only for the waveform when dictating via Web Speech (no MediaRecorder audio). */
+let vizMeterStream = null;
 let audioChunks = [];
 let recording = false;
+const recordingLockPrevDisabled = new WeakMap();
+let pingPlayed = false;
 let toastTimer = null;
 let activeStartButton = null;
 let deferredInstallPrompt = null;
@@ -152,10 +210,15 @@ let speechRecognition = null;
 /** Browser STT: textarea value at session start; finals accumulate here until Stop (Moeg gepraat). */
 let speechSessionStartText = "";
 let speechSessionBuffer = "";
-let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") !== "0";
+const isDesktop = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+let useBrowserSpeechFallback = isDesktop
+  ? localStorage.getItem("useBrowserSpeechFallback") === "1"
+  : localStorage.getItem("useBrowserSpeechFallback") !== "0";
+debug(`isDesktop=${isDesktop} useBrowserSpeechFallback=${useBrowserSpeechFallback}`);
 let recordingStartedAtMs = 0;
 const RECORDING_LIMIT_MS = 60000;
 let countdownInterval = null;
+let recordingTimerRepositionHandler = null;
 let startPending = false;
 let startAttemptId = 0;
 /** iOS: browser STT session started via prefer-webkit path (stopRecording must treat like fallback). */
@@ -165,16 +228,24 @@ let logoBlend = 0;
 let logoLastTapAt = 0;
 
 function startCountdown() {
-  clearCountdown();
-  countdownInterval = setInterval(() => {
+  if (countdownInterval) {
+    clearInterval(countdownInterval);
+    countdownInterval = null;
+  }
+  const tick = () => {
     const elapsed = Date.now() - recordingStartedAtMs;
     const remaining = Math.max(0, Math.ceil((RECORDING_LIMIT_MS - elapsed) / 1000));
     updateTimerDisplay(remaining);
     if (remaining <= 0) {
-      clearCountdown();
+      if (countdownInterval) {
+        clearInterval(countdownInterval);
+        countdownInterval = null;
+      }
       stopRecording();
     }
-  }, 250);
+  };
+  tick();
+  countdownInterval = setInterval(tick, 250);
 }
 
 function clearCountdown() {
@@ -185,44 +256,327 @@ function clearCountdown() {
   updateTimerDisplay(null);
 }
 
-function updateTimerDisplay(seconds) {
+function detachRecordingTimerReposition() {
+  if (!recordingTimerRepositionHandler) {
+    return;
+  }
+  window.removeEventListener("resize", recordingTimerRepositionHandler);
+  window.removeEventListener("scroll", recordingTimerRepositionHandler, true);
+  if (window.visualViewport) {
+    window.visualViewport.removeEventListener("resize", recordingTimerRepositionHandler);
+    window.visualViewport.removeEventListener("scroll", recordingTimerRepositionHandler);
+  }
+  recordingTimerRepositionHandler = null;
+}
+
+function positionRecordingTimerOverlay() {
   const el = document.getElementById("recording-timer");
-  if (!el) return;
-  document.querySelectorAll(".input-record-shell.recording-active").forEach((node) => {
-    node.classList.remove("recording-active");
-  });
-  if (seconds === null) {
-    el.style.display = "none";
-    if (el.parentElement && el.parentElement !== document.body) {
-      document.body.insertBefore(el, document.body.firstChild);
-    }
+  if (!el || el.style.display === "none") {
     return;
   }
   const inputEl = document.getElementById(activeInputId);
-  const shell = inputEl?.closest(".input-record-shell");
-  if (shell) {
-    shell.classList.add("recording-active");
-    shell.appendChild(el);
-  } else if (inputEl?.parentElement) {
-    inputEl.parentElement.appendChild(el);
+  if (!inputEl) {
+    return;
+  }
+  const r = inputEl.getBoundingClientRect();
+  const w = el.offsetWidth || 96;
+  const h = el.offsetHeight || 96;
+  const gap = 10;
+  let left = r.right + gap;
+  let top = r.top + (r.height - h) / 2;
+  if (left + w > window.innerWidth - 10) {
+    left = r.left - w - gap;
+  }
+  left = Math.max(10, Math.min(left, window.innerWidth - w - 10));
+  top = Math.max(10, Math.min(top, window.innerHeight - h - 10));
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+}
+
+function attachRecordingTimerReposition() {
+  if (recordingTimerRepositionHandler) {
+    return;
+  }
+  recordingTimerRepositionHandler = () => positionRecordingTimerOverlay();
+  window.addEventListener("resize", recordingTimerRepositionHandler);
+  window.addEventListener("scroll", recordingTimerRepositionHandler, true);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", recordingTimerRepositionHandler);
+    window.visualViewport.addEventListener("scroll", recordingTimerRepositionHandler);
+  }
+}
+
+function updateTimerDisplay(seconds) {
+  const el = document.getElementById("recording-timer");
+  if (!el) return;
+  if (seconds === null) {
+    detachRecordingTimerReposition();
+    el.style.display = "none";
+    el.style.left = "";
+    el.style.top = "";
+    el.classList.remove("phase-green", "phase-yellow", "phase-red");
+    if (el.parentElement && el.parentElement !== document.body) {
+      document.body.appendChild(el);
+    }
+    return;
+  }
+  if (el.parentElement !== document.body) {
+    document.body.appendChild(el);
   }
   el.style.display = "flex";
-  const pct = seconds / 60;
-  const isWarning = seconds <= 15;
-  const isUrgent = seconds <= 5;
-  const color = isUrgent ? "#e74c3c" : isWarning ? "#f39c12" : "#3498db";
+  attachRecordingTimerReposition();
+  const remain = Math.max(0, Math.min(60, seconds)) / 60;
+  const progressRing = el.querySelector(".countdown-timer-progress-ring");
+  if (progressRing) {
+    const dashLen = remain * 100;
+    progressRing.style.strokeDasharray = `${dashLen} 100`;
+  }
   const textEl = el.querySelector(".recording-timer-text");
-  const fillEl = el.querySelector(".recording-timer-fill");
   if (textEl) {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
     textEl.textContent = m > 0 ? `${m}:${String(s).padStart(2, "0")}` : `${seconds}s`;
   }
-  if (fillEl) {
-    fillEl.style.backgroundColor = color;
-    fillEl.style.transform = `scaleX(${pct})`;
+  el.classList.remove("phase-green", "phase-yellow", "phase-red");
+  /* Ring colour by remaining: green >45s, amber 6–45s, red ≤5s (zones on dial: 0–45 / 45–55 / 55–60 of 60s) */
+  if (seconds > 45) {
+    el.classList.add("phase-green");
+  } else if (seconds > 5) {
+    el.classList.add("phase-yellow");
+  } else {
+    el.classList.add("phase-red");
   }
-  el.style.color = color;
+  requestAnimationFrame(() => positionRecordingTimerOverlay());
+}
+
+function trRater(key) {
+  const pack = MESSAGES[language];
+  return (pack && pack[key]) || MESSAGES.af[key] || key;
+}
+
+function scoreToBand(score) {
+  const s = Number(score);
+  if (!Number.isFinite(s)) {
+    return "rater-band-mid";
+  }
+  if (s <= 4) {
+    return "rater-band-low";
+  }
+  if (s <= 7) {
+    return "rater-band-mid";
+  }
+  return "rater-band-high";
+}
+
+function buildRaterRowsIfNeeded() {
+  const host = document.getElementById("rater-rows");
+  if (!host || host.dataset.built === "1") {
+    return;
+  }
+  host.dataset.built = "1";
+  host.innerHTML = RATER_DIM_KEYS.map(
+    (k) =>
+      `<div class="rater-row" data-dim="${k}">` +
+      `<span class="rater-dim-label"></span>` +
+      `<div class="rater-bar-bg"><div class="rater-bar-fill"></div></div>` +
+      `<span class="rater-dim-score">—/10</span>` +
+      `</div>`,
+  ).join("");
+}
+
+function syncDocumentRaterChrome() {
+  document.querySelectorAll("[data-document-rater]").forEach((btn) => {
+    btn.setAttribute("aria-label", trRater("raterAriaRate"));
+  });
+  const closeBtn = document.getElementById("rater-close");
+  if (closeBtn) {
+    closeBtn.setAttribute("aria-label", trRater("raterCloseAria"));
+  }
+  const titleEl = document.getElementById("rater-panel-title");
+  if (titleEl) {
+    titleEl.textContent = trRater("raterTitle");
+  }
+  const loadEl = document.getElementById("rater-loading");
+  if (loadEl) {
+    loadEl.textContent = trRater("raterLoading");
+  }
+  const overallLab = document.getElementById("rater-overall-label");
+  if (overallLab) {
+    overallLab.textContent = trRater("raterOverallLabel");
+  }
+  const recTitle = document.getElementById("rater-rec-title");
+  if (recTitle) {
+    recTitle.textContent = trRater("raterRecTitle");
+  }
+  RATER_DIM_KEYS.forEach((k) => {
+    const row = document.querySelector(`#rater-rows .rater-row[data-dim="${k}"]`);
+    const lab = row?.querySelector(".rater-dim-label");
+    if (lab) {
+      lab.textContent = trRater(RATER_DIM_I18N[k]);
+    }
+  });
+}
+
+function getInputForDocumentRater(scope) {
+  if (scope === "epos") {
+    const s = documentRaterEposInput.trim();
+    return s || readInputValue("epos-text").trim();
+  }
+  if (scope === "antwoord") {
+    const s = documentRaterAntwoordInput.trim();
+    if (s) {
+      return s;
+    }
+    const ctx = readInputValue("antwoord-context").trim();
+    const q = readInputValue("antwoord-vraag").trim();
+    if (language === "en") {
+      return [ctx && `Context:\n${ctx}`, q && `Question:\n${q}`].filter(Boolean).join("\n\n");
+    }
+    return [ctx && `Konteks:\n${ctx}`, q && `Vraag:\n${q}`].filter(Boolean).join("\n\n");
+  }
+  return documentRaterDiktafoonInput.trim();
+}
+
+function getOutputForDocumentRater(scope) {
+  if (scope === "epos") {
+    return readInputValue("epos-output").trim();
+  }
+  if (scope === "antwoord") {
+    return readInputValue("antwoord-output").trim();
+  }
+  return readInputValue("diktafoon-text").trim();
+}
+
+function getFormatForDocumentRater(scope) {
+  if (scope === "epos") {
+    return "email";
+  }
+  if (scope === "antwoord") {
+    return "answer";
+  }
+  return documentRaterDiktafoonFormat;
+}
+
+function showRaterPanelLoading() {
+  const panel = document.getElementById("rater-panel");
+  const loading = document.getElementById("rater-loading");
+  const content = document.getElementById("rater-content");
+  const err = document.getElementById("rater-error");
+  if (!panel || !loading || !content || !err) {
+    return;
+  }
+  buildRaterRowsIfNeeded();
+  syncDocumentRaterChrome();
+  err.hidden = true;
+  err.textContent = "";
+  content.hidden = true;
+  loading.hidden = false;
+  panel.style.display = "block";
+  panel.setAttribute("aria-hidden", "false");
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function showRaterPanelError(message) {
+  const loading = document.getElementById("rater-loading");
+  const content = document.getElementById("rater-content");
+  const err = document.getElementById("rater-error");
+  if (!loading || !content || !err) {
+    return;
+  }
+  loading.hidden = true;
+  content.hidden = true;
+  err.hidden = false;
+  err.textContent = message;
+}
+
+function renderDocumentRaterResult(data) {
+  const loading = document.getElementById("rater-loading");
+  const content = document.getElementById("rater-content");
+  const err = document.getElementById("rater-error");
+  const overallEl = document.getElementById("rater-overall-score");
+  const ul = document.getElementById("rater-recommendations");
+  if (!loading || !content || !err || !overallEl || !ul) {
+    return;
+  }
+  loading.hidden = true;
+  err.hidden = true;
+  content.hidden = false;
+  const scores = data.scores || {};
+  RATER_DIM_KEYS.forEach((k) => {
+    const row = document.querySelector(`#rater-rows .rater-row[data-dim="${k}"]`);
+    if (!row) {
+      return;
+    }
+    const fill = row.querySelector(".rater-bar-fill");
+    const scoreEl = row.querySelector(".rater-dim-score");
+    const sc = Number(scores[k]);
+    const v = Number.isFinite(sc) ? sc : 0;
+    const pct = Math.min(100, Math.max(0, (v / 10) * 100));
+    if (fill) {
+      fill.classList.remove("rater-band-low", "rater-band-mid", "rater-band-high");
+      fill.classList.add(scoreToBand(v));
+      fill.style.width = `${pct}%`;
+    }
+    if (scoreEl) {
+      scoreEl.textContent = `${Math.round(v * 10) / 10}/10`;
+    }
+  });
+  const ov = Number(data.overall);
+  const overallVal = Number.isFinite(ov) ? ov : 0;
+  overallEl.classList.remove("rater-band-low", "rater-band-mid", "rater-band-high");
+  overallEl.classList.add(scoreToBand(overallVal));
+  overallEl.textContent = `${Math.round(overallVal * 10) / 10}/10`;
+  ul.innerHTML = "";
+  const recs = Array.isArray(data.recommendations) ? data.recommendations : [];
+  recs.forEach((line) => {
+    const li = document.createElement("li");
+    li.textContent = line;
+    ul.appendChild(li);
+  });
+}
+
+function hideRaterPanel() {
+  const panel = document.getElementById("rater-panel");
+  if (!panel) {
+    return;
+  }
+  panel.style.display = "none";
+  panel.setAttribute("aria-hidden", "true");
+}
+
+function bindDocumentRater() {
+  buildRaterRowsIfNeeded();
+  syncDocumentRaterChrome();
+  document.querySelectorAll("[data-document-rater]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const scope = btn.getAttribute("data-document-rater");
+      if (!scope) {
+        return;
+      }
+      const output = getOutputForDocumentRater(scope);
+      if (!output) {
+        showToast(t("addTextFirst"));
+        return;
+      }
+      const input = getInputForDocumentRater(scope);
+      const format = getFormatForDocumentRater(scope);
+      showRaterPanelLoading();
+      try {
+        const data = await rateDocument({
+          input,
+          output,
+          format,
+          language,
+        });
+        renderDocumentRaterResult(data);
+      } catch (e) {
+        showRaterPanelError(trRater("raterFailed"));
+      }
+    });
+  });
+  document.getElementById("rater-close")?.addEventListener("click", () => {
+    hideRaterPanel();
+  });
 }
 
 setup();
@@ -235,8 +589,18 @@ function setup() {
   bindTabs();
   bindGenericButtons();
   bindAiButtons();
+  bindDocumentRater();
   bindLanguageToggle();
   autoGrowAll();
+  let textareaResizeFitTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(textareaResizeFitTimer);
+    textareaResizeFitTimer = window.setTimeout(() => {
+      document.querySelectorAll("textarea").forEach((area) => {
+        autoGrowTextarea(area);
+      });
+    }, 150);
+  });
   setLanguage("af", false);
   setRecorderButtonState(false);
   updateClearButtonStates();
@@ -786,9 +1150,90 @@ async function probeHealth() {
   try {
     const response = await fetch("/api/health", { cache: "no-store" });
     const data = await response.json().catch(() => ({}));
+    serverTtsAvailable = Boolean(data.ttsAvailable ?? data.googleTtsAvailable);
+    diktafoonTtsButtons.forEach((btn) => {
+      btn.classList.toggle("hidden", !serverTtsAvailable);
+      btn.setAttribute("aria-label", t("btnReadTextBox"));
+    });
+    updateDiktafoonTtsButton();
     debug(`health ${response.status}: ${JSON.stringify(data)}`);
   } catch (error) {
     debug(`health failed: ${error?.message || "unknown error"}`);
+  }
+}
+
+function markDiktafoonAiOutputForTts() {
+  diktafoonTtsGeneration += 1;
+  if (diktafoonTtsAudio) {
+    try {
+      diktafoonTtsAudio.pause();
+    } catch (_e) {
+      /* ignore */
+    }
+    diktafoonTtsAudio = null;
+  }
+  diktafoonTtsBusy = false;
+  updateDiktafoonTtsButton();
+}
+
+function updateDiktafoonTtsButton() {
+  if (diktafoonTtsButtons.length === 0 || !serverTtsAvailable) {
+    return;
+  }
+  const text = readInputValue("diktafoon-text").trim();
+  const eligible = text.length > 0 && !diktafoonTtsBusy;
+  diktafoonTtsButtons.forEach((btn) => {
+    btn.disabled = !eligible;
+  });
+}
+
+async function playDiktafoonTtsOnce() {
+  if (!serverTtsAvailable) {
+    return;
+  }
+  const text = readInputValue("diktafoon-text").trim();
+  if (!text) {
+    showToast(t("addTextFirst"));
+    return;
+  }
+  if (diktafoonTtsBusy) {
+    return;
+  }
+  diktafoonTtsBusy = true;
+  updateDiktafoonTtsButton();
+  showToast(t("ttsLoading"), 1800);
+  let objectUrl = null;
+  try {
+    const blob = await fetchTtsMpeg(text, language);
+    objectUrl = URL.createObjectURL(blob);
+    const audio = new Audio(objectUrl);
+    diktafoonTtsAudio = audio;
+    const cleanup = () => {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+      diktafoonTtsAudio = null;
+      diktafoonTtsBusy = false;
+      updateDiktafoonTtsButton();
+    };
+    audio.addEventListener("ended", () => {
+      diktafoonTtsPlayedGeneration = diktafoonTtsGeneration;
+      cleanup();
+    });
+    audio.addEventListener("error", () => {
+      showToast(t("ttsError"));
+      cleanup();
+    });
+    await audio.play();
+  } catch (error) {
+    showToast(error?.message || t("ttsError"));
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+    diktafoonTtsBusy = false;
+    diktafoonTtsAudio = null;
+    updateDiktafoonTtsButton();
   }
 }
 
@@ -1039,6 +1484,7 @@ function setLanguage(nextLanguage, showToastMessage = true) {
   }
   applyTranslations();
   updateLanguageToggleVisuals();
+  syncDocumentRaterChrome();
   if (!showToastMessage) {
     return;
   }
@@ -1047,12 +1493,19 @@ function setLanguage(nextLanguage, showToastMessage = true) {
 function bindGenericButtons() {
   const allButtons = Array.from(document.querySelectorAll("[data-action]"));
   allButtons.forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", async (e) => {
       const action = btn.dataset.action;
       const target = btn.dataset.target;
       if (action === "start") {
         activeInputId = target;
-        await startRecording(btn);
+        try {
+          await startRecording(btn);
+        } catch (err) {
+          debug(`startRecording error: ${err?.message || err}`);
+          startPending = false;
+          setRecorderButtonState(false);
+          setReady();
+        }
         return;
       }
       if (action === "stop") {
@@ -1071,6 +1524,17 @@ function bindGenericButtons() {
       }
       if (action === "paste") {
         await pasteTo(target);
+        return;
+      }
+      if (action === "diktafoon-tts") {
+        void playDiktafoonTtsOnce();
+        return;
+      }
+      if (action === "focus-input" && target) {
+        const el = document.getElementById(target);
+        if (el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT")) {
+          el.focus({ preventScroll: false });
+        }
         return;
       }
       if (action === "whatsapp") {
@@ -1130,8 +1594,11 @@ function bindAiButtons() {
       console.log("Skryf vir my click writeType:", type);
 
       const mapped = type === "whatsapp" ? "whatsapp" : type === "brief" ? "letter" : "email";
+      documentRaterDiktafoonInput = source;
+      documentRaterDiktafoonFormat = mapped;
       const out = await writeEmailFromText(source, language, mapped);
       setInputValue("diktafoon-text", out);
+      markDiktafoonAiOutputForTts();
       showToast(t("emailReady"));
     } catch (error) {
       showToast(error.message);
@@ -1156,8 +1623,11 @@ function bindAiButtons() {
     }
     setBusy(t("rewritingMyWords"));
     try {
+      documentRaterDiktafoonInput = source;
+      documentRaterDiktafoonFormat = "rewrite_my_words";
       const rewritten = await rewriteMyWordsText(source, language);
       setInputValue("diktafoon-text", rewritten);
+      markDiktafoonAiOutputForTts();
       showToast(t("rewrittenMyWordsDone"));
     } catch (error) {
       showToast(error.message);
@@ -1174,8 +1644,11 @@ function bindAiButtons() {
     }
     setBusy(t("rewritingBestChoice"));
     try {
+      documentRaterDiktafoonInput = source;
+      documentRaterDiktafoonFormat = "rewrite_best_choice";
       const rewritten = await rewriteBestChoiceText(source, language);
       setInputValue("diktafoon-text", rewritten);
+      markDiktafoonAiOutputForTts();
       showToast(t("rewrittenBestChoiceDone"));
     } catch (error) {
       showToast(error.message);
@@ -1195,8 +1668,11 @@ function bindAiButtons() {
     rewriteMyWordsBtn.disabled = true;
     setBusy(t("rewritingMyWords"));
     try {
+      documentRaterDiktafoonInput = source;
+      documentRaterDiktafoonFormat = "rewrite_my_words";
       const rewritten = await rewriteMyWordsText(source, language);
       setInputValue("diktafoon-text", rewritten);
+      markDiktafoonAiOutputForTts();
       showToast(t("rewrittenMyWordsDone"));
     } catch (error) {
       showToast(error.message);
@@ -1223,8 +1699,11 @@ function bindAiButtons() {
     rewriteBestChoiceBtn.disabled = true;
     setBusy(t("rewritingBestChoice"));
     try {
+      documentRaterDiktafoonInput = source;
+      documentRaterDiktafoonFormat = "rewrite_best_choice";
       const rewritten = await rewriteBestChoiceText(source, language);
       setInputValue("diktafoon-text", rewritten);
+      markDiktafoonAiOutputForTts();
       showToast(t("rewrittenBestChoiceDone"));
     } catch (error) {
       showToast(error.message);
@@ -1248,6 +1727,7 @@ function bindAiButtons() {
     }
     setBusy(t("writingEmail"));
     try {
+      documentRaterEposInput = text;
       const email = await writeEmailFromText(text, language, "email");
       setInputValue("epos-output", email);
       showToast(t("emailReady"));
@@ -1267,6 +1747,14 @@ function bindAiButtons() {
     }
     setBusy(t("buildingAnswer"));
     try {
+      documentRaterAntwoordInput =
+        language === "en"
+          ? [contextText && `Context:\n${contextText}`, questionText && `Question:\n${questionText}`]
+              .filter(Boolean)
+              .join("\n\n")
+          : [contextText && `Konteks:\n${contextText}`, questionText && `Vraag:\n${questionText}`]
+              .filter(Boolean)
+              .join("\n\n");
       const answer = await getAnswerFromText(contextText, questionText, language);
       setInputValue("antwoord-output", answer);
       showToast(t("answerReady"));
@@ -1413,15 +1901,23 @@ async function startRecording(startBtn) {
   startPending = false;
   recording = true;
   recordingStartedAtMs = Date.now();
+  stopVisualizer();
+  startVisualizer(mediaStream);
   startCountdown();
   activeStartButton = startBtn || null;
   setRecorderButtonState(true);
   setBusy(t("listening"));
+  if (!pingPlayed) {
+    pingPlayed = true;
+    // play the sound here
+  }
   showToast(t("listening"));
   debug(`recording started on ${activeInputId}`);
 }
 
 function stopRecording() {
+  pingPlayed = false;
+  stopVisualizer();
   clearCountdown();
   if (startPending) {
     startAttemptId += 1;
@@ -1559,7 +2055,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   }
 
   // Dictation input is Afrikaans-only.
-  speechRecognition.lang = "af-ZA";
+  speechRecognition.lang = "af";
   debug(`browser speech lang=${speechRecognition.lang}`);
   if (attemptId && attemptId !== startAttemptId) {
     return false;
@@ -1578,6 +2074,11 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   debug(`browser speech started on ${activeInputId}`);
   try {
     speechRecognition.start();
+    void startVizMeterFromMic();
+    if (!pingPlayed) {
+      pingPlayed = true;
+      // play the sound here
+    }
     return true;
   } catch (error) {
     debug(`browser speech start failed: ${error?.message || "unknown error"}`);
@@ -1585,6 +2086,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
     recording = false;
     clearCountdown();
     startPending = false;
+    stopVisualizer();
     setRecorderButtonState(false);
     setReady();
     return false;
@@ -1602,6 +2104,242 @@ function getSupportedMimeType() {
     }
   }
   return "";
+}
+
+function heatColor(v, alpha) {
+  const val = Math.min(1, v);
+  let r;
+  let g;
+  let b;
+  if (val < 0.33) {
+    const p = val / 0.33;
+    r = Math.floor(20 + p * 235);
+    g = 175;
+    b = Math.floor(80 * (1 - p));
+  } else if (val < 0.66) {
+    const p = (val - 0.33) / 0.33;
+    r = 255;
+    g = Math.floor(175 - p * 75);
+    b = 0;
+  } else {
+    const p = (val - 0.66) / 0.34;
+    r = 255;
+    g = Math.floor(100 - p * 100);
+    b = 0;
+  }
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+let vizAnimFrame = null;
+let vizAudioCtx = null;
+let vizAnalyser = null;
+
+function startVisualizer(stream) {
+  const canvas = document.getElementById("audio-visualizer");
+  if (!canvas || !stream) return;
+
+  if (vizAnimFrame) {
+    cancelAnimationFrame(vizAnimFrame);
+    vizAnimFrame = null;
+  }
+
+  canvas.style.display = "block";
+
+  const measureAndStart = () => {
+    const wrap = canvas.closest(".input-box-visualizer-wrap");
+    const ta = document.getElementById("diktafoon-text");
+    const ref = wrap || ta;
+    let W = 0;
+    let H = 0;
+    if (ref) {
+      const r = ref.getBoundingClientRect();
+      W = Math.round(r.width);
+      H = Math.round(r.height);
+    }
+    if (W < 8 || H < 8) {
+      W = Math.max(8, Math.round(ta?.offsetWidth || 280));
+      H = Math.max(8, Math.round(ta?.offsetHeight || 140));
+    }
+    if (!Number.isFinite(W) || !Number.isFinite(H)) {
+      W = 280;
+      H = 140;
+    }
+
+    const DPR = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.floor(W * DPR));
+    canvas.height = Math.max(1, Math.floor(H * DPR));
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      canvas.style.display = "none";
+      debug("audio visualizer: no 2d context");
+      return;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.scale(DPR, DPR);
+
+    const CY = H / 2;
+    const history = new Float32Array(W);
+
+    let vizStream = stream;
+    try {
+      if (typeof stream.clone === "function") {
+        vizStream = stream.clone();
+      }
+    } catch (_cloneErr) {
+      vizStream = stream;
+    }
+
+    try {
+      vizAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      vizAudioCtx.resume();
+      vizAnalyser = vizAudioCtx.createAnalyser();
+      vizAnalyser.fftSize = 1024;
+      vizAnalyser.smoothingTimeConstant = 0.6;
+      const source = vizAudioCtx.createMediaStreamSource(vizStream);
+      source.connect(vizAnalyser);
+    } catch (e) {
+      console.warn("Visualizer setup failed:", e);
+      if (vizAudioCtx) {
+        vizAudioCtx.close();
+        vizAudioCtx = null;
+      }
+      vizAnalyser = null;
+      canvas.style.display = "none";
+      debug(`audio visualizer setup failed: ${e?.message || e}`);
+      return;
+    }
+
+    const dataArray = new Uint8Array(vizAnalyser.fftSize);
+
+    function drawFrame() {
+      if (!vizAnalyser) {
+        vizAnimFrame = null;
+        return;
+      }
+      vizAnimFrame = requestAnimationFrame(drawFrame);
+      vizAnalyser.getByteTimeDomainData(dataArray);
+      let sum = 0;
+      for (let i = 0; i < dataArray.length; i += 1) {
+        sum += Math.abs(dataArray[i] - 128);
+      }
+      const raw = sum / dataArray.length / 28;
+      const newVal = Math.min(1.3, raw * raw * 3 + raw * 0.6);
+      for (let i = 0; i < W - 1; i += 1) {
+        history[i] = history[i + 1];
+      }
+      history[W - 1] = newVal;
+
+      ctx.fillStyle = "rgba(10,10,10,0.82)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = "rgba(76,175,80,0.07)";
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, CY);
+      ctx.lineTo(W, CY);
+      ctx.stroke();
+
+      for (let x = 1; x < W; x += 1) {
+        const v = history[x];
+        const pv = history[x - 1];
+        const age = x / W;
+        const y = CY - v * CY * 1.4;
+        const py = CY - pv * CY * 1.4;
+        const my = CY + v * CY * 1.4;
+        const pmy = CY + pv * CY * 1.4;
+
+        ctx.beginPath();
+        ctx.moveTo(x - 1, py);
+        ctx.lineTo(x, y);
+        ctx.strokeStyle = heatColor(v, 0.3 + age * 0.7);
+        ctx.lineWidth = v > 0.7 ? 2.2 : v > 0.4 ? 1.8 : 1.4;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x - 1, pmy);
+        ctx.lineTo(x, my);
+        ctx.strokeStyle = heatColor(v, (0.3 + age * 0.7) * 0.4);
+        ctx.lineWidth = v > 0.7 ? 1.5 : 1;
+        ctx.stroke();
+
+        if (v > 0.2) {
+          const fillAlpha = (v - 0.2) * 0.22 * age;
+          const topY = Math.min(y, py);
+          const botY = Math.max(my, pmy);
+          const grad = ctx.createLinearGradient(0, topY, 0, botY);
+          grad.addColorStop(0, heatColor(v, fillAlpha * 1.2));
+          grad.addColorStop(0.5, heatColor(v * 0.5, fillAlpha * 0.3));
+          grad.addColorStop(1, heatColor(v, fillAlpha * 1.2));
+          ctx.fillStyle = grad;
+          ctx.fillRect(x - 1, topY, 2, botY - topY);
+        }
+      }
+
+      const av = history[W - 1];
+      const ah = av * CY * 1.4;
+      ctx.fillStyle = heatColor(av, 0.95);
+      ctx.fillRect(W - 2, CY - ah, 2, ah * 2);
+
+      const fg = ctx.createLinearGradient(0, 0, W * 0.12, 0);
+      fg.addColorStop(0, "rgba(10,10,10,1)");
+      fg.addColorStop(1, "rgba(10,10,10,0)");
+      ctx.fillStyle = fg;
+      ctx.fillRect(0, 0, W * 0.12, H);
+    }
+
+    drawFrame();
+  };
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(measureAndStart);
+  });
+}
+
+function stopVizMeterStream() {
+  if (!vizMeterStream) {
+    return;
+  }
+  try {
+    vizMeterStream.getTracks().forEach((tr) => tr.stop());
+  } catch (_e) {
+    /* ignore */
+  }
+  vizMeterStream = null;
+}
+
+/** Open mic for waveform only (browser STT path has no MediaRecorder stream). */
+async function startVizMeterFromMic() {
+  stopVizMeterStream();
+  try {
+    vizMeterStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    startVisualizer(vizMeterStream);
+  } catch (err) {
+    debug(`viz-only mic failed: ${err?.message || err}`);
+    vizMeterStream = null;
+  }
+}
+
+function stopVisualizer() {
+  stopVizMeterStream();
+  if (vizAnimFrame) {
+    cancelAnimationFrame(vizAnimFrame);
+    vizAnimFrame = null;
+  }
+  if (vizAudioCtx) {
+    vizAudioCtx.close();
+    vizAudioCtx = null;
+  }
+  vizAnalyser = null;
+  const canvas = document.getElementById("audio-visualizer");
+  if (canvas) {
+    canvas.style.display = "none";
+    canvas.style.width = "";
+    canvas.style.height = "";
+    const ctx = canvas.getContext("2d");
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
 }
 
 async function ensureRecorder() {
@@ -1842,13 +2580,67 @@ async function shareAppOnWhatsapp() {
   }
 }
 
+const TEXTAREA_FIT_MIN_FONT_PX = 12;
+
+function parseCssLengthPx(value) {
+  if (!value || value === "none" || value === "auto") {
+    return null;
+  }
+  const n = parseFloat(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function getResolvedMaxHeightPx(el) {
+  const v = parseCssLengthPx(getComputedStyle(el).maxHeight);
+  return v == null ? Number.POSITIVE_INFINITY : v;
+}
+
+function getResolvedMinHeightPx(el) {
+  const v = parseCssLengthPx(getComputedStyle(el).minHeight);
+  return v == null ? 96 : v;
+}
+
+function autoGrowTextarea(area) {
+  if (!area.dataset.baseFontSize) {
+    const initial = parseFloat(getComputedStyle(area).fontSize);
+    area.dataset.baseFontSize = String(Number.isFinite(initial) ? initial : 18);
+  }
+  const baseFont = Number(area.dataset.baseFontSize) || 18;
+  const maxH = getResolvedMaxHeightPx(area);
+  const minH = getResolvedMinHeightPx(area);
+  let size = baseFont;
+  area.style.fontSize = `${size}px`;
+  /* Stay at min height first; shrink font down to 12px while content overflows. */
+  area.style.height = `${minH}px`;
+  while (area.scrollHeight > area.clientHeight + 1 && size > TEXTAREA_FIT_MIN_FONT_PX) {
+    size -= 1;
+    area.style.fontSize = `${size}px`;
+  }
+  /* Only after min font, grow height (capped by max-height). */
+  if (area.scrollHeight > area.clientHeight + 1) {
+    area.style.height = "auto";
+    let targetH = Math.max(area.scrollHeight, minH);
+    if (Number.isFinite(maxH)) {
+      targetH = Math.min(targetH, maxH);
+    }
+    area.style.height = `${targetH}px`;
+  } else {
+    area.style.height = `${minH}px`;
+  }
+}
+
 function autoGrowAll() {
   const textareas = Array.from(document.querySelectorAll("textarea"));
   textareas.forEach((area) => {
     const grow = () => {
-      area.style.height = "auto";
-      area.style.height = `${Math.max(area.scrollHeight, 96)}px`;
+      autoGrowTextarea(area);
       updateClearButtonStates();
+      if (area.id === "diktafoon-text") {
+        if (diktafoonTtsPlayedGeneration >= diktafoonTtsGeneration) {
+          diktafoonTtsGeneration = diktafoonTtsPlayedGeneration + 1;
+        }
+        updateDiktafoonTtsButton();
+      }
     };
     area.addEventListener("input", grow);
     grow();
@@ -1864,6 +2656,9 @@ function setInputValue(id, value) {
   el.value = value;
   el.dispatchEvent(new Event("input"));
   updateClearButtonStates();
+  if (id === "diktafoon-text") {
+    updateDiktafoonTtsButton();
+  }
 }
 
 function setBusy(label) {
@@ -1874,19 +2669,63 @@ function setReady() {
   statusEl.textContent = t("ready");
 }
 
+/** While recording: only green `.btn` controls are disabled except Moeg gepraat (`data-action="stop"`). */
+function applyRecordingGlobalButtonLock(isRecording) {
+  document.querySelectorAll("button.btn").forEach((btn) => {
+    const action = (btn.getAttribute("data-action") || "").trim().toLowerCase();
+    if (action === "stop") {
+      return;
+    }
+    if (isRecording) {
+      if (!recordingLockPrevDisabled.has(btn)) {
+        recordingLockPrevDisabled.set(btn, btn.disabled);
+      }
+      btn.disabled = true;
+    } else if (recordingLockPrevDisabled.has(btn)) {
+      btn.disabled = recordingLockPrevDisabled.get(btn);
+      recordingLockPrevDisabled.delete(btn);
+    }
+  });
+}
+
 function setRecorderButtonState(isRecording) {
   startButtons.forEach((btn) => {
     const isActiveStart = btn === activeStartButton && isRecording;
     btn.classList.toggle("is-latched", isActiveStart);
     btn.setAttribute("aria-pressed", isActiveStart ? "true" : "false");
-    btn.textContent = isActiveStart ? t("btnStartListening") : t("btnStart");
+    const labelEl = btn.querySelector(".btn-label");
+    if (labelEl) {
+      labelEl.textContent = isActiveStart ? t("btnStartListening") : t("btnStart");
+    } else {
+      btn.textContent = isActiveStart ? t("btnStartListening") : t("btnStart");
+    }
   });
+  if (!isRecording) {
+    activeStartButton = null;
+  }
+  document.body.classList.toggle("is-recording", isRecording);
+  /* Mute other green buttons; never .is-recording-locked on Stop or the active Start — locked uses
+     transform:none !important which would kill .is-latched depression + confuses press feedback. */
+  document.querySelectorAll("button.btn").forEach((btn) => {
+    const action = (btn.getAttribute("data-action") || "").trim().toLowerCase();
+    const locked =
+      Boolean(isRecording) &&
+      action !== "stop" &&
+      !(action === "start" && btn === activeStartButton);
+    btn.classList.toggle("is-recording-locked", locked);
+  });
+  applyRecordingGlobalButtonLock(isRecording);
+  /* After lock: Moeg gepraat must stay enabled while recording (lock must never win over this). */
   stopButtons.forEach((btn) => {
     btn.disabled = !isRecording;
     btn.classList.toggle("is-enabled", isRecording);
   });
   if (!isRecording) {
-    activeStartButton = null;
+    document.querySelectorAll("button.btn").forEach((btn) => {
+      btn.classList.remove("is-recording-locked");
+      btn.style.removeProperty("pointer-events");
+    });
+    updateDiktafoonTtsButton();
   }
 }
 
@@ -1918,8 +2757,17 @@ function t(key) {
 function applyTranslations() {
   document.documentElement.lang = language;
   document.title = t("appTitle");
+  diktafoonTtsButtons.forEach((btn) => {
+    btn.setAttribute("aria-label", t("btnReadTextBox"));
+  });
   i18nTextEls.forEach((el) => {
-    const key = el.dataset.i18n;
+    const key =
+      el.getAttribute("data-action")?.trim() === "start" && el.classList.contains("is-latched")
+        ? "btnStartListening"
+        : el.dataset.i18n;
+    if (!key) {
+      return;
+    }
     const label = el.querySelector(".btn-label");
     if (label) {
       label.textContent = t(key);

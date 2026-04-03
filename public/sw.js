@@ -1,4 +1,4 @@
-const CACHE_NAME = "dikta-tor-shell-v42";
+const CACHE_NAME = "dikta-tor-shell-v89";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -37,7 +37,24 @@ self.addEventListener("fetch", (event) => {
   }
 
   const requestUrl = new URL(event.request.url);
+  const p = requestUrl.pathname;
+  // Never serve stale app or service worker from cache — dictation bugs were impossible to clear otherwise.
+  if (p === "/app.js" || p === "/sw.js") {
+    event.respondWith(fetch(event.request));
+    return;
+  }
+
   const isSameOrigin = requestUrl.origin === self.location.origin;
+  /* PNG/JPEG/SVG: always hit network first — cache-first was trapping stale/missing toolbar icons (share.png, etc.). */
+  if (isSameOrigin && /\.(png|jpe?g|gif|webp|svg|ico)$/i.test(p)) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => response)
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
   const criticalPaths = new Set([
     "/",
     "/index.html",
@@ -46,6 +63,8 @@ self.addEventListener("fetch", (event) => {
     "/api.js",
     "/test-rewrite.html",
     "/public/test-rewrite.html",
+    "/whatsapp-test-harness.html",
+    "/public/whatsapp-test-harness.html",
   ]);
   const isCriticalShellRequest = isSameOrigin && criticalPaths.has(requestUrl.pathname);
 

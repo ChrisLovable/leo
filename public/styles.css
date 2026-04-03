@@ -26,6 +26,8 @@
   /* Single height for .btn, install, and two-line rows */
   --btn-min-height: 54px;
   --btn-font-size: 0.95rem;
+  /* Left icon column width; matched by ::after so labels stay visually centered in full button */
+  --btn-rewrite-icon-slot: 36px;
 }
 
 *,
@@ -103,52 +105,110 @@ body {
   position: relative;
 }
 
-.recording-timer {
-  position: absolute;
-  left: 8px;
-  top: 8px;
-  right: 8px;
-  z-index: 8;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+/* Round countdown — fixed beside active textarea, floats above app (clockwise 60→0; dial: green 0–45s, amber 45–55s, red 55–60s) */
+.recording-countdown-timer {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 650;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
   pointer-events: none;
-  font-family: var(--font-af);
-  font-size: 0.95rem;
-  font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.55);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.5));
 }
 
-.hero-input-wrap.input-record-shell .recording-timer {
-  right: 44px;
+.countdown-timer {
+  position: relative;
+  width: 88px;
+  height: 88px;
 }
 
-.input-record-shell.recording-active > .input-box {
-  padding-top: 2.6rem;
+/* Feint sector tints on the dial (12 o’clock clockwise): green to “45”, amber to “55”, red to “60” */
+.countdown-timer-zones {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -90deg,
+    rgba(46, 160, 67, 0.11) 0deg,
+    rgba(46, 160, 67, 0.11) 270deg,
+    rgba(212, 168, 42, 0.2) 270deg,
+    rgba(212, 168, 42, 0.2) 330deg,
+    rgba(220, 76, 76, 0.22) 330deg,
+    rgba(220, 76, 76, 0.22) 360deg
+  );
+  pointer-events: none;
+  z-index: 0;
 }
 
-.recording-timer-track {
-  flex: 1;
-  min-width: 64px;
-  max-width: 140px;
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.12);
-  overflow: hidden;
-}
-
-.recording-timer-fill {
-  display: block;
-  height: 100%;
+.countdown-timer-svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  transform-origin: left center;
-  transform: scaleX(1);
-  border-radius: 3px;
-  background-color: #3498db;
+  height: 100%;
+  z-index: 1;
+}
+
+.countdown-timer-track-ring {
+  stroke: rgba(255, 255, 255, 0.1);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.countdown-timer-progress-ring {
+  stroke: #4ade80;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 0;
+  transition: stroke-dasharray 0.2s linear, stroke 0.25s ease;
+}
+
+.recording-countdown-timer.phase-green .countdown-timer-progress-ring {
+  stroke: #4ade80;
+}
+
+.recording-countdown-timer.phase-yellow .countdown-timer-progress-ring {
+  stroke: #fbbf24;
+}
+
+.recording-countdown-timer.phase-red .countdown-timer-progress-ring {
+  stroke: #f87171;
+}
+
+.countdown-timer-readout {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-af), system-ui, sans-serif;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #e8fff0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  z-index: 2;
+  line-height: 1;
+  pointer-events: none;
+  letter-spacing: 0.02em;
+}
+
+.recording-countdown-timer.phase-green .countdown-timer-readout {
+  color: #d1fae5;
+}
+
+.recording-countdown-timer.phase-yellow .countdown-timer-readout {
+  color: #fef3c7;
+}
+
+.recording-countdown-timer.phase-red .countdown-timer-readout {
+  color: #fee2e2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdown-timer-progress-ring {
+    transition-duration: 0.05s;
+  }
 }
 
 .install-btn {
@@ -241,91 +301,185 @@ body {
   transform: translate(12px, 4px);
 }
 
+/* Idle: kill any stuck .is-recording-locked interaction styles (class should be removed in JS). */
+body:not(.is-recording) .is-recording-locked {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  cursor: revert !important;
+  filter: none !important;
+}
+
+/* While recording: locked green .btn only (not Stop, not latched Start). */
+body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="stop"]) {
+  pointer-events: none;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -5px 0 rgba(0, 0, 0, 0.22),
+    0 10px 0 #061f12,
+    0 14px 22px rgba(0, 0, 0, 0.42) !important;
+  border-color: rgba(45, 106, 45, 0.4) !important;
+  background: linear-gradient(180deg, #2a4a2a 0%, #1f3a1f 55%, #152815 100%) !important;
+  color: rgba(255, 255, 255, 0.52) !important;
+  text-shadow: none !important;
+  filter: grayscale(0.45) brightness(0.78) saturate(0.4) !important;
+}
+
 .language-toggle {
   --blend: 0;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   width: calc(100% - 32px);
   margin: 8px 16px 20px 16px;
   position: relative;
+  overflow: hidden;
   z-index: 40;
   touch-action: none;
   user-select: none;
-  background: rgba(26, 46, 26, 0.28);
-  border: 1px solid rgba(45, 106, 45, 0.38);
-  border-radius: 25px;
+  background: rgba(0, 0, 0, 0.42);
+  /* Match textarea / .input-box: gold border + 8px radius */
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  border-radius: 8px;
   padding: 4px;
-  height: 42px;
+  min-height: 48px;
+  height: auto;
   box-sizing: border-box;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   isolation: isolate;
 }
 
-/* Sliding green pill — --blend: 0 = Afrikaans (left), 1 = English (right) */
+/* SA left half + UK right half (~50% opacity); each flag confined to its side so Union Jack is not painted over by ZA cover */
+.language-toggle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  background:
+    url("/sa-flag-lang.svg") left center / 54% 100% no-repeat,
+    url("/union-jack-lang.svg") right center / 54% 100% no-repeat;
+  background-color: transparent;
+  opacity: 0.5;
+  pointer-events: none;
+  mask-image: linear-gradient(
+    to right,
+    black 0%,
+    black 36%,
+    transparent 47%,
+    transparent 53%,
+    black 64%,
+    black 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    black 0%,
+    black 36%,
+    transparent 47%,
+    transparent 53%,
+    black 64%,
+    black 100%
+  );
+  mask-size: 100% 100%;
+  -webkit-mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+}
+
+/* Kept for DOM structure; visuals live on .language-toggle::before */
+.lang-toggle-flags {
+  display: none;
+}
+
+/* Solid green sliding pill; Afrikaans / Engels labels crossfade with --blend — fully opaque, flags do not show through */
 .lang-slider-thumb {
   position: absolute;
   top: 4px;
   bottom: 4px;
   left: 4px;
   width: calc((100% - 8px) / 2);
-  border-radius: 20px;
-  background: rgba(45, 106, 45, 0.72);
+  border-radius: 4px;
+  isolation: isolate;
+  background-color: #2d6a2d;
+  background-image: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 52%, #1a3f1a 100%);
+  border: 1px solid rgba(26, 90, 26, 0.9);
   box-shadow:
-    inset 2px 2px 4px rgba(26, 63, 26, 0.85),
-    inset -1px -1px 3px rgba(61, 140, 61, 0.45);
+    inset 0 2px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.22),
+    0 2px 8px rgba(0, 0, 0, 0.35);
   transform: translateX(calc(var(--blend, 0) * 100%));
   transition: transform 0.2s ease;
   pointer-events: none;
-  z-index: 0;
+  z-index: 2;
   will-change: transform;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .language-toggle.is-dragging .lang-slider-thumb {
   transition: none;
 }
 
+.lang-pill-text {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.18;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  white-space: normal;
+  transition: opacity 0.12s ease;
+}
+
+.lang-pill-text--af {
+  font-family: var(--font-af);
+  letter-spacing: 0.03em;
+  opacity: calc(1 - var(--blend, 0));
+}
+
+.lang-pill-text--en {
+  font-family: var(--font-af);
+  letter-spacing: 0.03em;
+  opacity: var(--blend, 0);
+}
+
+/* Invisible hit targets over each half — functionality unchanged */
 .lang-option {
   flex: 1;
-  text-align: center;
-  border-radius: 20px;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 400;
+  min-height: 40px;
+  min-width: 0;
+  border-radius: 4px;
+  display: block;
   cursor: pointer;
   position: relative;
-  z-index: 1;
+  z-index: 3;
   touch-action: manipulation;
-  transition: color 0.15s ease, opacity 0.15s ease;
   border: none;
   margin: 0;
-  padding: 0 6px;
-  background: transparent;
-  color: #ffffff;
+  padding: 0;
+  background: transparent !important;
+  color: transparent;
   -webkit-tap-highlight-color: transparent;
 }
 
-.lang-option.lang-af {
-  font-family: var(--font-af);
-  font-size: var(--btn-font-size);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.lang-option:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.55);
+  outline-offset: 2px;
 }
 
-.lang-option.lang-en {
-  font-family: var(--font-en);
-  font-size: calc(var(--btn-font-size) + 0.02rem);
-  letter-spacing: 0.06em;
-}
-
-.lang-option.active {
-  color: #ffffff;
-}
-
+.lang-option.active,
 .lang-option.inactive {
-  color: rgba(180, 190, 180, 0.75);
+  color: transparent;
 }
 
 .phase-note {
@@ -529,6 +683,29 @@ body {
   z-index: 1;
 }
 
+.diktafoon-textarea-frame {
+  position: relative;
+  width: 100%;
+}
+
+.input-box-visualizer-wrap {
+  position: relative;
+  width: 100%;
+}
+
+#audio-visualizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+  z-index: 10;
+  pointer-events: none;
+  border-radius: inherit;
+  background: rgba(10, 10, 10, 0.92);
+}
+
 .hero-section .input-box {
   width: 100%;
   position: relative;
@@ -536,9 +713,310 @@ body {
   min-height: min(14vh, 5.5rem);
   /* Let content drive height (see app.js autoGrowAll); cap so very long notes scroll inside */
   max-height: min(85vh, 48rem);
-  padding: 10px 36px 10px 10px;
+  /* Extra right inset for TTS + magnifier column (56px icons) */
+  padding: 10px 72px 10px 10px;
   font-size: 18px;
   line-height: 1.45;
+}
+
+/* TTS + magnifier: stacked top-right inside textarea frame */
+.diktafoon-textarea-float-col {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+/* Plain asset icons — same visual language as .textbox-action-icon row (no green pill / border). */
+.diktafoon-tts-float {
+  position: relative;
+  top: auto;
+  right: auto;
+  z-index: 1;
+  width: auto;
+  height: auto;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.92);
+  background: transparent;
+  box-shadow: none;
+  line-height: 0;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, opacity 0.15s ease;
+}
+
+.diktafoon-tts-float .textbox-action-label {
+  display: none;
+}
+
+.diktafoon-tts-float-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.diktafoon-tts-float-icon .diktafoon-float-svg {
+  width: 56px;
+  height: 56px;
+  display: block;
+  flex: 0 0 56px;
+}
+
+.diktafoon-tts-float:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.diktafoon-tts-float:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.diktafoon-magnifier-float {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: none;
+  color: rgba(255, 255, 255, 0.92);
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.diktafoon-magnifier-float:active {
+  transform: scale(0.96);
+}
+
+.diktafoon-magnifier-float-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.diktafoon-magnifier-float-icon .diktafoon-float-svg {
+  width: 56px;
+  height: 56px;
+  display: block;
+  flex: 0 0 56px;
+}
+
+/* Document rater — gold 🔍 on top of output areas */
+.document-rater-float-btn {
+  position: relative;
+  z-index: 13;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  margin: 0;
+  border: 2px solid #d4af37;
+  border-radius: 8px;
+  background: #111;
+  color: #d4af37;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, filter 0.1s ease;
+}
+
+.document-rater-float-btn:active {
+  transform: scale(0.96);
+  filter: brightness(1.08);
+}
+
+.output-textarea-rater-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.output-textarea-rater-wrap .input-box.output {
+  padding-right: 52px;
+  padding-top: 12px;
+}
+
+.output-textarea-rater-wrap .document-rater-float-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+/* Rater results panel */
+.rater-panel {
+  width: 100%;
+  max-width: var(--app-max-w);
+  margin: 16px auto 0;
+  padding: 0 16px 24px;
+  box-sizing: border-box;
+}
+
+.rater-panel-inner {
+  position: relative;
+  background: #111;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: 12px;
+  padding: 20px 18px 18px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+
+.rater-panel-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(212, 175, 55, 0.5);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #d4af37;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.rater-panel-title {
+  margin: 0 40px 16px 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #d4af37;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+}
+
+.rater-loading {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.95rem;
+}
+
+.rater-error {
+  margin: 0;
+  color: #f87171;
+  font-size: 0.95rem;
+}
+
+.rater-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: 10px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.rater-dim-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.rater-bar-bg {
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.rater-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  width: 0%;
+  transition: width 0.35s ease;
+}
+
+.rater-bar-fill.rater-band-low {
+  background: linear-gradient(90deg, #b91c1c, #ef4444);
+}
+
+.rater-bar-fill.rater-band-mid {
+  background: linear-gradient(90deg, #b45309, #fbbf24);
+}
+
+.rater-bar-fill.rater-band-high {
+  background: linear-gradient(90deg, #15803d, #4ade80);
+}
+
+.rater-dim-score {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.75);
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+.rater-overall-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 20px 0 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(212, 175, 55, 0.25);
+}
+
+.rater-overall-label {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #d4af37;
+}
+
+.rater-overall-score {
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.rater-overall-score.rater-band-low {
+  color: #f87171;
+}
+
+.rater-overall-score.rater-band-mid {
+  color: #fbbf24;
+}
+
+.rater-overall-score.rater-band-high {
+  color: #4ade80;
+}
+
+.rater-rec-title {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #d4af37;
+}
+
+.rater-recommendations {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.rater-recommendations li {
+  margin-bottom: 6px;
 }
 
 /* 3D “ball” info — white italic i, script-like (Libre Baskerville italic) */
@@ -635,6 +1113,22 @@ body {
 
 .textbox-action-item:hover {
   background: rgba(255, 255, 255, 0.06);
+}
+
+.textbox-action-icon-wrap {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 56px;
+  margin-bottom: -4px;
+  color: rgba(255, 255, 255, 0.92);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+.textbox-action-icon-wrap svg {
+  display: block;
 }
 
 .textbox-action-icon {
@@ -785,7 +1279,7 @@ body {
 }
 
 .info-modal-title {
-  margin: 0 0 12px;
+  margin: 0 0 16px;
   font-family: var(--font-af);
   font-size: 1.2rem;
   font-weight: 400;
@@ -805,51 +1299,122 @@ body {
 .info-modal-body {
   font-family: var(--font-af);
   font-size: 15px;
-  line-height: 1.6;
+  line-height: 1.58;
   font-weight: 400;
   color: #d2e8d8;
 }
 
-.info-modal-body p {
-  margin: 0 0 10px;
-}
-
-.info-modal-body hr {
-  border: none;
-  border-top: 1px solid rgba(210, 232, 216, 0.28);
-  margin: 16px 0;
-}
-
-.info-icon-help-intro {
+.info-modal-body > p {
   margin: 0 0 12px;
 }
 
-.info-icon-help-list {
-  margin: 0 0 8px;
+.info-modal-body > hr {
+  border: none;
+  border-top: 1px solid rgba(210, 232, 216, 0.28);
+  margin: 22px 0;
+}
+
+/* Section-style lines: single <strong> heading (not mixed with body in same <p>) */
+.info-modal-body > p:has(> strong:only-child) {
+  margin-top: 18px;
+  margin-bottom: 8px;
+}
+
+.info-modal-body > p:has(> strong:only-child):first-child {
+  margin-top: 0;
+}
+
+.info-modal-body > hr + p:has(> strong:only-child) {
+  margin-top: 6px;
+}
+
+.info-modal-body > hr + p:not(:has(> strong:only-child)) {
+  margin-top: 0;
+}
+
+.info-icon-help-intro {
+  margin: 0 0 14px;
+  line-height: 1.55;
+}
+
+.info-modal-body > .info-icon-help-list {
+  margin: 4px 0 20px;
 }
 
 .info-icon-help-row {
   display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 14px;
-  margin: 0 0 12px;
+  margin: 0 0 14px;
 }
 
-.info-icon-help-row p {
-  margin: 0;
-  flex: 1;
+.info-icon-help-row:last-child {
+  margin-bottom: 0;
+}
+
+.info-modal-panel .info-modal-body .info-icon-help-row > p {
+  margin: 0 !important;
+  flex: 1 1 auto;
   min-width: 0;
+  align-self: center;
+  text-align: left;
+  line-height: 1.48;
+  padding-top: 0;
 }
 
+.info-icon-help-thumb {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: auto;
+  max-width: none;
+  line-height: 0;
+}
+
+@media (max-width: 480px) {
+  .info-icon-help-row {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 10px;
+  }
+
+  .info-modal-panel .info-modal-body .info-icon-help-row > p {
+    flex-basis: 100%;
+    text-align: center;
+  }
+}
+
+/* Tiered heights: small toolbar domes, medium green buttons, large multi-line buttons */
 .info-icon-help-img {
-  width: 48px;
-  height: 48px;
-  object-fit: contain;
+  width: auto;
   flex-shrink: 0;
+  display: block;
+  margin: 0;
+  padding: 0;
+  object-fit: contain;
+  object-position: center top;
+}
+
+.info-icon-help-img--tool {
+  height: 88px;
+  max-width: min(100%, 360px);
+}
+
+.info-icon-help-img--btn {
+  height: 112px;
+  max-width: min(100%, 420px);
+}
+
+.info-icon-help-img--tall {
+  height: 208px;
+  max-width: min(100%, 520px);
 }
 
 .info-modal-close {
-  margin-top: 14px;
+  margin-top: 18px;
   width: 100%;
   font-weight: 400;
 }
@@ -1094,6 +1659,12 @@ body.has-ios-warning-banner {
   z-index: 3;
 }
 
+/* While recording, keep start/stop row above hero / notes so taps aren’t eaten */
+body.is-recording .tab-panel.active .btn-grid {
+  position: relative;
+  z-index: 80;
+}
+
 .btn-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1122,7 +1693,7 @@ body.has-ios-warning-banner {
 
 .write-type-toggle-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: calc(var(--btn-stack-gap-x) + 8px);
   width: 100%;
   margin: 0 0 var(--btn-stack-gap-y);
@@ -1130,6 +1701,51 @@ body.has-ios-warning-banner {
 
 .write-type-toggle {
   width: 100%;
+}
+
+.write-type-toggle--with-icon {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  min-height: var(--btn-min-height);
+  height: auto;
+  padding: 8px 12px 8px 10px;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+.write-type-toggle--with-icon::after {
+  content: "";
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+}
+
+.write-type-toggle--with-icon .write-type-icon {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  color: rgba(255, 255, 255, 0.96);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.2));
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+}
+
+.write-type-toggle--with-icon .write-type-icon svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+.write-type-toggle--with-icon .write-type-label {
+  font-size: 0.92em;
+  font-weight: 600;
+  text-align: center;
+  flex: 1;
+  min-width: 0;
 }
 
 .write-type-section .btn-grid {
@@ -1141,23 +1757,126 @@ body.has-ios-warning-banner {
   grid-column: 1 / -1;
 }
 
-/* Standalone copy above WhatsApp/Deel row — same vertical gap as .btn-grid rows */
+/* Standalone copy button — same vertical gap as .btn-grid rows */
 #epos-output + .btn[data-action="copy"],
 #antwoord-output + .btn[data-action="copy"] {
   margin-bottom: var(--btn-stack-gap-y);
 }
 
+/* Icon column left; label text centered in full button width (matched ::after column). */
 .btn[data-i18n="modeMyWords"],
 .btn[data-i18n="modeBestChoice"] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 8px 12px 8px 10px;
   line-height: 1.22;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  box-sizing: border-box;
+}
+
+.btn[data-i18n="modeMyWords"]::after,
+.btn[data-i18n="modeBestChoice"]::after {
+  content: "";
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+}
+
+.btn[data-i18n="modeMyWords"] .btn-label,
+.btn[data-i18n="modeBestChoice"] .btn-label {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  white-space: normal;
+}
+
+.btn-rewrite-bubble-icon,
+.btn-rewrite-cert-icon,
+.btn-answer-reply-icon,
+.btn-question-mark-icon,
+.btn-feedback-eval-icon {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.96);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.2));
+}
+
+.btn-rewrite-bubble-icon svg,
+.btn-rewrite-cert-icon svg,
+.btn-answer-reply-icon svg,
+.btn-question-mark-icon svg,
+.btn-feedback-eval-icon svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+.btn.feedback-main-btn[data-action="feedback"] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 8px 8px 8px 6px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.btn.feedback-main-btn[data-action="feedback"]::after {
+  content: "";
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+}
+
+.btn.feedback-main-btn[data-action="feedback"] .btn-label {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  white-space: normal;
+}
+
+/* Antwoord email / Vra my — icon slot + centered label (same as rewrite row) */
+.btn[data-action="open-answer"],
+.btn[data-action="open-question"] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 10px 10px 10px 8px;
+  line-height: 1.22;
+  box-sizing: border-box;
+}
+
+.btn[data-action="open-answer"]::after,
+.btn[data-action="open-question"]::after {
+  content: "";
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+}
+
+.btn[data-action="open-answer"] .btn-label,
+.btn[data-action="open-question"] .btn-label {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  white-space: normal;
 }
 
 .btn {
   min-height: var(--btn-min-height);
   height: var(--btn-min-height);
   box-sizing: border-box;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   border-radius: 14px;
   border: 1px solid var(--accent);
   background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
@@ -1195,9 +1914,14 @@ body.has-ios-warning-banner {
   filter: brightness(0.93);
 }
 
-.btn[data-action="start"].is-latched,
-.btn[data-action="start"]:active {
+.btn[data-action="start"].is-latched {
   filter: none;
+}
+
+/* Shallower press than .btn:active (12px) so start does not shift into stop's hit area */
+.btn.btn-start-dictate:active {
+  filter: none;
+  transform: translateY(2px) scale(0.995);
 }
 
 .btn.primary.is-latched {
@@ -1214,6 +1938,85 @@ body.has-ios-warning-banner {
   color: #ffffff;
 }
 
+/* Dictation: icon pinned left; label centered across full button width */
+.btn-start-dictate,
+.btn-stop-dictate {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  line-height: 1.2;
+  padding-left: 10px;
+  padding-right: 12px;
+}
+
+.btn-start-dictate::after,
+.btn-stop-dictate::after {
+  content: "";
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+}
+
+.btn-start-dictate .btn-label,
+.btn-stop-dictate .btn-label {
+  white-space: pre-line;
+  text-align: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-start-icon-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.96);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.2));
+}
+
+.btn-start-mic,
+.btn-start-ear {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+}
+
+.btn-stop-mic {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 0 var(--btn-rewrite-icon-slot);
+  width: var(--btn-rewrite-icon-slot);
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.96);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.2));
+}
+
+.btn-start-ear {
+  display: none;
+}
+
+.btn-start-mic svg,
+.btn-start-ear svg,
+.btn-stop-mic svg {
+  width: 28px;
+  height: 28px;
+  display: block;
+}
+
+.btn[data-action="start"].is-latched .btn-start-mic {
+  display: none;
+}
+
+.btn[data-action="start"].is-latched .btn-start-ear {
+  display: flex;
+}
+
 .btn.danger {
   border-color: var(--accent);
   background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
@@ -1224,6 +2027,12 @@ body.has-ios-warning-banner {
 .btn.action-wide {
   width: 100%;
   margin-bottom: var(--btn-section-spacer);
+}
+
+/* Extra air between Skryf vir my actions (answer / vra my) and feedback row */
+.feedback-main-row {
+  padding-top: 32px;
+  box-sizing: border-box;
 }
 
 .feedback-main-row .feedback-main-btn {
@@ -1252,50 +2061,8 @@ body.has-ios-warning-banner {
   margin-bottom: 0;
 }
 
-.wa-logo {
-  display: inline-block;
-  width: calc(var(--btn-min-height) * 0.8);
-  min-width: calc(var(--btn-min-height) * 0.8);
-  height: calc(var(--btn-min-height) * 0.8);
-  min-height: calc(var(--btn-min-height) * 0.8);
-  border-radius: 50%;
-  overflow: hidden;
-  margin-right: 10px;
-  background-color: transparent;
-  background-image: url("/public/walogo1.jpg");
-  background-position: center;
-  background-size: 138%;
-  background-repeat: no-repeat;
-  vertical-align: middle;
-  flex-shrink: 0;
-  mix-blend-mode: screen;
-}
-
 .btn-label {
   vertical-align: middle;
-}
-
-.btn[data-action="whatsapp"],
-.btn[data-action="share-app"] {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  padding: 10px 12px 10px 10px;
-  box-sizing: border-box;
-  isolation: isolate;
-}
-
-.btn[data-action="whatsapp"] .wa-logo,
-.btn[data-action="share-app"] .wa-logo {
-  margin-right: 0;
-}
-
-.btn[data-action="whatsapp"] .btn-label,
-.btn[data-action="share-app"] .btn-label {
-  flex: 1;
-  text-align: center;
 }
 
 .btn[data-action="stop"]:disabled {
@@ -1311,9 +2078,28 @@ body.has-ios-warning-banner {
   filter: saturate(0.55) brightness(0.82);
 }
 
+/* While listening: full raised 3D chrome so the control is visibly “up” and :active can move it down */
 .btn[data-action="stop"].is-enabled {
   opacity: 1;
   filter: none;
+  transform: translateY(0);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -5px 0 rgba(0, 0, 0, 0.25),
+    0 10px 0 #0a4a31,
+    0 14px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* Press feedback (beats .is-enabled rest state; important vs any stray recording rules) */
+.btn.btn-stop-dictate:active:not(:disabled),
+.btn[data-action="stop"]:active:not(:disabled) {
+  transform: translateY(12px) scale(0.995) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.25),
+    0 1px 0 #4fa329,
+    0 2px 6px rgba(0, 0, 0, 0.42) !important;
+  filter: brightness(0.93);
 }
 
 .btn[data-action="clear"] {
@@ -1408,4 +2194,9 @@ body.has-ios-warning-banner {
 .toast.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+/* Idle: green bar buttons must accept clicks (overrides any stray recording rules). */
+body:not(.is-recording) button.btn {
+  pointer-events: auto !important;
 }

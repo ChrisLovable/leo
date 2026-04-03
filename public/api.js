@@ -1,8 +1,10 @@
-export async function transcribeAudio(audioBlob) {
+export async function transcribeAudio(audioBlob, dictateLang = "af") {
+  const lang = dictateLang === "en" ? "en" : "af";
   const response = await fetch("/api/transcribe", {
     method: "POST",
     headers: {
       "Content-Type": audioBlob.type || "audio/webm",
+      "X-Dikta-Lang": lang,
     },
     body: audioBlob,
   });
@@ -46,4 +48,44 @@ async function runAiEndpoint(url, payload) {
     throw new Error(`AI versoek het misluk. ${details}`);
   }
   return data.text || "";
+}
+
+/** Normalize to API language tag; default Afrikaans. */
+function ttsRequestLanguage(language) {
+  const raw = String(language ?? "af").trim().toLowerCase();
+  return raw === "en" ? "en" : "af";
+}
+
+/** Document quality rating via Anthropic (server uses ANTHROPIC_API_KEY). */
+export async function rateDocument({ input, output, format, language }) {
+  const response = await fetch("/api/rate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      input: input ?? "",
+      output: output ?? "",
+      format: format ?? "unknown",
+      language: language === "en" ? "en" : "af",
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `HTTP ${response.status}`);
+  }
+  return data;
+}
+
+/** Google Cloud TTS (MP3). Server needs GOOGLE_TTS_API_KEY; voice follows `language` ("af" | "en"). */
+export async function fetchTtsMpeg(text, language = "af") {
+  const response = await fetch("/api/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, language: ttsRequestLanguage(language) }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const details = data.error || `HTTP ${response.status}`;
+    throw new Error(details);
+  }
+  return response.blob();
 }

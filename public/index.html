@@ -21,9 +21,31 @@
     <p class="ios-warning-banner-text">Ongelukkig kan Dikta-Tor nie op iOS (iPhone) werk nie.</p>
     <button type="button" class="ios-warning-banner-close" id="ios-warning-banner-close" aria-label="Maak toe">×</button>
   </div>
-  <div id="recording-timer" class="recording-timer" style="display: none;" aria-live="polite" role="status">
-    <span class="recording-timer-text">60</span>
-    <div class="recording-timer-track"><div class="recording-timer-fill"></div></div>
+  <div id="recording-timer" class="recording-countdown-timer" style="display: none;" aria-live="polite" role="status">
+    <div class="countdown-timer" aria-hidden="true">
+      <div class="countdown-timer-zones"></div>
+      <svg class="countdown-timer-svg" viewBox="0 0 100 100" aria-hidden="true">
+        <g transform="rotate(-90 50 50)">
+          <circle
+            class="countdown-timer-track-ring"
+            cx="50"
+            cy="50"
+            r="38"
+            fill="none"
+            pathLength="100"
+          />
+          <circle
+            class="countdown-timer-progress-ring"
+            cx="50"
+            cy="50"
+            r="38"
+            fill="none"
+            pathLength="100"
+          />
+        </g>
+      </svg>
+      <span class="recording-timer-text countdown-timer-readout">60</span>
+    </div>
   </div>
   <main class="screen">
     <section class="tab-panel active" id="tab-diktafoon">
@@ -33,7 +55,32 @@
           <video id="app-logo-en" src="/envideo.mp4" autoplay loop muted playsinline class="app-logo layer-en" style="width:80%;height:auto;display:block;"></video>
         </div>
         <div class="hero-input-wrap input-record-shell" style="margin-top:10px;">
-          <textarea id="diktafoon-text" class="input-box" placeholder="Tik of praat jou hart uit..." data-i18n-placeholder="dictationPlaceholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>
+          <div class="diktafoon-textarea-frame">
+            <div class="input-box-visualizer-wrap">
+              <textarea id="diktafoon-text" class="input-box" placeholder="Tik of praat jou hart uit..." data-i18n-placeholder="dictationPlaceholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>
+              <canvas id="audio-visualizer" aria-hidden="true"></canvas>
+            </div>
+            <div class="diktafoon-textarea-float-col">
+              <button type="button" id="diktafoon-document-rater-btn" class="document-rater-float-btn" data-document-rater="diktafoon" aria-label="Gradeer dokument">🔍</button>
+              <button type="button" id="diktafoon-tts-btn" class="diktafoon-tts-float hidden" data-action="diktafoon-tts" aria-label="Luister een keer">
+                <span class="textbox-action-label">Luister</span>
+                <span class="diktafoon-tts-float-icon" aria-hidden="true">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="56" height="56" fill="currentColor" focusable="false" class="diktafoon-float-svg">
+                    <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+                    <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+                  </svg>
+                </span>
+              </button>
+              <button type="button" id="diktafoon-magnifier-btn" class="diktafoon-magnifier-float" data-action="focus-input" data-target="diktafoon-text" aria-label="Fokus teks">
+                <span class="diktafoon-magnifier-float-icon" aria-hidden="true">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" class="diktafoon-float-svg">
+                    <circle cx="11" cy="11" r="8"/>
+                    <path d="m21 21-4.35-4.35"/>
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </div>
           <div class="textbox-actions-card" aria-label="Teks aksies">
             <button type="button" class="textbox-action-item" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">
               <span class="textbox-action-label">Info</span>
@@ -51,49 +98,137 @@
               <span class="textbox-action-label">Vee uit</span>
               <img class="textbox-action-icon" src="/broom.png" alt="" />
             </button>
-            <button type="button" class="textbox-action-item" data-action="whatsapp" data-target="diktafoon-text" aria-label="Kopieer na WhatsApp">
+            <button type="button" class="textbox-action-item" data-action="whatsapp" data-target="diktafoon-text" aria-label="Stuur teks na WhatsApp">
               <span class="textbox-action-label">WhatsApp</span>
-              <img class="textbox-action-icon" src="/walogo1.png" alt="" />
+              <img class="textbox-action-icon" src="/walogo1.png" alt="" width="56" height="56" decoding="async" />
             </button>
-            <button type="button" class="textbox-action-item" data-action="share-app" aria-label="Deel app">
+            <button type="button" class="textbox-action-item" data-action="share-app" aria-label="Deel Dikta-Tor op WhatsApp">
               <span class="textbox-action-label">Deel</span>
-              <img class="textbox-action-icon" src="/share.png" alt="" />
+              <img class="textbox-action-icon" src="/share.png" alt="" width="56" height="56" decoding="async" />
             </button>
           </div>
         </div>
         <div class="language-toggle" id="language-toggle" role="group" aria-label="Taal">
-          <span class="lang-slider-thumb" id="lang-slider-thumb" aria-hidden="true"></span>
-          <button type="button" class="lang-option lang-af active" data-lang="af" aria-pressed="true">
-            Afrikaans !
-          </button>
-          <button type="button" class="lang-option lang-en inactive" data-lang="en" aria-pressed="false">
-            English
-          </button>
+          <div class="lang-toggle-flags" aria-hidden="true"></div>
+          <span class="lang-slider-thumb" id="lang-slider-thumb" aria-hidden="true">
+            <span class="lang-pill-text lang-pill-text--af">Resultate in Afrikaans</span>
+            <span class="lang-pill-text lang-pill-text--en">Resultate in Engels</span>
+          </span>
+          <button type="button" id="lang-af" class="lang-option lang-af active" data-lang="af" aria-pressed="true" aria-label="Afrikaans"></button>
+          <button type="button" id="lang-en" class="lang-option lang-en inactive" data-lang="en" aria-pressed="false" aria-label="English"></button>
         </div>
-        <p class="phase-version">W-1-5</p>
+        <p class="phase-version">W-1-6</p>
         <p class="phase-note">Dikta-Tor is in toets fase. Maar jy kan aanhou dieselfe installasie gebruik. Dikta-Tor opdateer outomaties met nuwe weergawes.</p>
       </div>
       <button class="install-btn hidden" id="install-btn" type="button" data-i18n="installApp">
         <span class="btn-label">Installeer app</span>
       </button>
       <div class="btn-grid">
-        <button class="btn primary" data-action="start" data-target="diktafoon-text" data-i18n="btnStart">Begin</button>
-        <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>
+        <button class="btn primary btn-start-dictate" type="button" data-action="start" data-target="diktafoon-text" data-i18n="btnStart">
+          <span class="btn-start-icon-slot" aria-hidden="true">
+            <span class="btn-start-mic">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+                <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+                <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+              </svg>
+            </span>
+            <span class="btn-start-ear">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <path d="M7 10.5C7 7.46 9.46 5 12.5 5c2.6 0 4.7 1.9 5 4.4" />
+                <path d="M10.5 9.5v5a2 2 0 0 0 4 0v-5a2 2 0 0 0-4 0z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" />
+                <path d="M17.5 8.5c1.3 1 2 2.4 2 3.9" />
+                <path d="M19.8 6.8c1.8 1.5 2.7 3.6 2.7 5.7" />
+              </svg>
+            </span>
+          </span>
+          <span class="btn-label"></span>
+        </button>
+        <button class="btn btn-stop-dictate" type="button" data-action="stop" tabindex="-1" data-i18n="btnStop">
+          <span class="btn-stop-mic" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+              <path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3 3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/>
+            </svg>
+          </span>
+          <span class="btn-label"></span>
+        </button>
       </div>
       <div class="write-type-section" aria-label="Skryf vir my">
         <div class="write-type-toggle-row" role="group" aria-label="Skryf tipe">
-          <button type="button" class="btn write-type-toggle" id="write-type-whatsapp" data-write-type="whatsapp">WhatsApp</button>
-          <button type="button" class="btn write-type-toggle" id="write-type-email" data-write-type="epos">E-pos</button>
-          <button type="button" class="btn write-type-toggle" id="write-type-letter" data-write-type="brief">Brief</button>
+          <button type="button" class="btn write-type-toggle write-type-toggle--with-icon" id="write-type-email" data-write-type="epos">
+            <span class="write-type-icon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+                <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5L4 8V6l8 5 8-5v2z"/>
+              </svg>
+            </span>
+            <span class="write-type-label">E-pos</span>
+          </button>
+          <button type="button" class="btn write-type-toggle write-type-toggle--with-icon" id="write-type-letter" data-write-type="brief">
+            <span class="write-type-icon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+                <path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/>
+                <path d="M8 12h8v2H8zm0 4h8v2H8zm0-8h5v2H8z"/>
+              </svg>
+            </span>
+            <span class="write-type-label">Brief</span>
+          </button>
         </div>
         <div class="btn-grid">
-          <button type="button" class="btn" id="make-tidy-btn">Herskryf my woorde</button>
-          <button type="button" class="btn" id="rewrite-pro-btn">Herskryf professioneel</button>
+          <button type="button" class="btn" id="make-tidy-btn" data-i18n="modeMyWords">
+            <span class="btn-rewrite-bubble-icon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <path d="M6 4.5h11A2.5 2.5 0 0 1 19.5 7v6A2.5 2.5 0 0 1 17 15.5h-3.2L9.5 19v-3.5H6A2.5 2.5 0 0 1 3.5 13V7A2.5 2.5 0 0 1 6 4.5z"/>
+                <path d="M8.5 9h7M8.5 12h7M8.5 15h4"/>
+              </svg>
+            </span>
+            <span class="btn-label"></span>
+          </button>
+          <button type="button" class="btn" id="rewrite-pro-btn" data-i18n="modeBestChoice">
+            <span class="btn-rewrite-cert-icon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <rect x="3.5" y="5" width="12" height="8" rx="1.2" ry="1.2"/>
+                <path d="M5.5 7.2h6.8M5.5 9.2h5M5.5 11.2h4.3"/>
+                <path d="M16 10.4l1.225.98 1.455 1.57-.23.55.23.55-1.455 1.57L16 16.6l-1.225-.98-1.455-1.57.23-.55-.23-.55 1.455-1.57z"/>
+                <path d="M16 12.35l.25.75h.8l-.65.47.25.75-.65-.48-.65.48.25-.75-.65-.47h.8z" fill="currentColor" stroke="none"/>
+                <path d="M14.8 16.5l-1 2.5M17.2 16.5l1 2.5"/>
+              </svg>
+            </span>
+            <span class="btn-label"></span>
+          </button>
         </div>
-        <button type="button" class="btn action-wide" data-action="open-answer">Antwoord 'n epos</button>
+        <div class="btn-grid answer-email-row">
+          <button type="button" class="btn" data-action="open-answer" data-i18n="tabAnswer">
+            <span class="btn-answer-reply-icon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <path d="M4 7.5h16v10H4z"/>
+                <path d="M4 7.5l8 5 8-5"/>
+                <path d="M12 18.25H5.5"/>
+                <path d="M7.35 16.4L5.5 18.25l1.85 1.85"/>
+              </svg>
+            </span>
+            <span class="btn-label"></span>
+          </button>
+          <button type="button" class="btn" data-action="open-question" data-i18n="btnQuestion">
+            <span class="btn-question-mark-icon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <circle cx="12" cy="12" r="9.25"/>
+                <path d="M9.75 9.25a2.25 2.25 0 0 1 4.5 0c0 1.5-1.5 2-2.25 2.75-.45.5-.75 1.1-.75 1.75"/>
+                <path d="M12 17h.01"/>
+              </svg>
+            </span>
+            <span class="btn-label"></span>
+          </button>
+        </div>
       </div>
       <div class="btn-grid feedback-main-row">
-        <button class="btn feedback-main-btn" type="button" data-action="feedback" data-i18n="btnFeedback">Evalueer Dikta-Tor</button>
+        <button class="btn feedback-main-btn" type="button" data-action="feedback" data-i18n="btnFeedback">
+          <span class="btn-feedback-eval-icon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <path d="M6 4.5h11A2.5 2.5 0 0 1 19.5 7v6A2.5 2.5 0 0 1 17 15.5h-3.2L9.5 19v-3.5H6A2.5 2.5 0 0 1 3.5 13V7A2.5 2.5 0 0 1 6 4.5z"/>
+              <path d="M12 8.55l.36 1.08h1.14l-.92.67.35 1.08-.93-.68-.93.68.35-1.08-.92-.67h1.14z" fill="currentColor" stroke="none"/>
+            </svg>
+          </span>
+          <span class="btn-label"></span>
+        </button>
         <button class="btn feedback-main-btn" type="button" data-action="freeform-feedback" data-i18n="btnFreeformFeedback">Gee terugvoer</button>
       </div>
     </section>
@@ -104,22 +239,42 @@
         <textarea id="epos-text" class="input-box" placeholder="Dikteer of tik jou notas vir die epos..." data-i18n-placeholder="emailInputPlaceholder"></textarea>
       </div>
       <div class="btn-grid">
-        <button class="btn primary" data-action="start" data-target="epos-text" data-i18n="btnStart">Begin</button>
-        <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>
+        <button class="btn primary btn-start-dictate" type="button" data-action="start" data-target="epos-text" data-i18n="btnStart">
+          <span class="btn-start-icon-slot" aria-hidden="true">
+            <span class="btn-start-mic">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+                <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+                <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+              </svg>
+            </span>
+            <span class="btn-start-ear">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <path d="M7 10.5C7 7.46 9.46 5 12.5 5c2.6 0 4.7 1.9 5 4.4" />
+                <path d="M10.5 9.5v5a2 2 0 0 0 4 0v-5a2 2 0 0 0-4 0z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" />
+                <path d="M17.5 8.5c1.3 1 2 2.4 2 3.9" />
+                <path d="M19.8 6.8c1.8 1.5 2.7 3.6 2.7 5.7" />
+              </svg>
+            </span>
+          </span>
+          <span class="btn-label"></span>
+        </button>
+        <button class="btn btn-stop-dictate" type="button" data-action="stop" tabindex="-1" data-i18n="btnStop">
+          <span class="btn-stop-mic" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+              <path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3 3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/>
+            </svg>
+          </span>
+          <span class="btn-label"></span>
+        </button>
         <button class="btn danger" data-action="clear" data-target="epos-text" data-i18n="btnClear">Vee uit</button>
         <button class="btn" data-action="copy" data-target="epos-text" data-i18n="btnCopy">Kopieer</button>
       </div>
       <button class="btn action-wide" id="write-email-btn" type="button" data-i18n="btnWriteEmail">Skryf epos</button>
-      <textarea id="epos-output" class="input-box output" placeholder="AI epos verskyn hier..." data-i18n-placeholder="emailOutputPlaceholder" readonly></textarea>
-      <button class="btn" data-action="copy" data-target="epos-output" data-i18n="btnCopyEmail">Kopieer epos</button>
-      <div class="btn-grid">
-        <button class="btn" data-action="whatsapp" data-target="epos-output" data-i18n="btnWhatsapp">
-          <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Kopieer na WhatsApp</span>
-        </button>
-        <button class="btn" data-action="share-app" data-i18n="btnShareAppWhatsapp">
-          <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Deel app</span>
-        </button>
+      <div class="output-textarea-rater-wrap">
+        <textarea id="epos-output" class="input-box output" placeholder="AI epos verskyn hier..." data-i18n-placeholder="emailOutputPlaceholder" readonly></textarea>
+        <button type="button" id="epos-document-rater-btn" class="document-rater-float-btn" data-document-rater="epos" aria-label="Gradeer dokument">🔍</button>
       </div>
+      <button class="btn" data-action="copy" data-target="epos-output" data-i18n="btnCopyEmail">Kopieer epos</button>
     </section>
 
     <section class="tab-panel" id="tab-antwoord">
@@ -129,8 +284,33 @@
         <textarea id="antwoord-vraag" class="input-box" placeholder="Praat of tik jou vraag hier..." data-i18n-placeholder="answerQuestionPlaceholder"></textarea>
       </div>
       <div class="btn-grid">
-        <button class="btn primary" data-action="start" data-target="antwoord-vraag" data-i18n="btnStart">Begin</button>
-        <button class="btn" data-action="stop" data-i18n="btnStop">Stop</button>
+        <button class="btn primary btn-start-dictate" type="button" data-action="start" data-target="antwoord-vraag" data-i18n="btnStart">
+          <span class="btn-start-icon-slot" aria-hidden="true">
+            <span class="btn-start-mic">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+                <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+                <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+              </svg>
+            </span>
+            <span class="btn-start-ear">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <path d="M7 10.5C7 7.46 9.46 5 12.5 5c2.6 0 4.7 1.9 5 4.4" />
+                <path d="M10.5 9.5v5a2 2 0 0 0 4 0v-5a2 2 0 0 0-4 0z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" />
+                <path d="M17.5 8.5c1.3 1 2 2.4 2 3.9" />
+                <path d="M19.8 6.8c1.8 1.5 2.7 3.6 2.7 5.7" />
+              </svg>
+            </span>
+          </span>
+          <span class="btn-label"></span>
+        </button>
+        <button class="btn btn-stop-dictate" type="button" data-action="stop" tabindex="-1" data-i18n="btnStop">
+          <span class="btn-stop-mic" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+              <path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3 3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/>
+            </svg>
+          </span>
+          <span class="btn-label"></span>
+        </button>
         <button class="btn danger" data-action="clear" data-target="antwoord-vraag" data-i18n="btnClear">Vee uit</button>
         <button class="btn" data-action="copy" data-target="antwoord-vraag" data-i18n="btnCopy">Kopieer</button>
       </div>
@@ -138,17 +318,30 @@
         <button class="btn action-wide" id="answer-btn" type="button" data-i18n="btnAnswer">Gee antwoord</button>
         <button class="btn action-wide" id="refine-btn" type="button" data-i18n="btnRefine">Verfyn antwoord</button>
       </div>
-      <textarea id="antwoord-output" class="input-box output" placeholder="AI antwoord verskyn hier..." data-i18n-placeholder="answerOutputPlaceholder" readonly></textarea>
-      <button class="btn" data-action="copy" data-target="antwoord-output" data-i18n="btnCopyAnswer">Kopieer antwoord</button>
-      <div class="btn-grid">
-        <button class="btn" data-action="whatsapp" data-target="antwoord-output" data-i18n="btnWhatsapp">
-          <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Kopieer na WhatsApp</span>
-        </button>
-        <button class="btn" data-action="share-app" data-i18n="btnShareAppWhatsapp">
-          <span class="wa-logo" aria-hidden="true"></span><span class="btn-label">Deel app</span>
-        </button>
+      <div class="output-textarea-rater-wrap">
+        <textarea id="antwoord-output" class="input-box output" placeholder="AI antwoord verskyn hier..." data-i18n-placeholder="answerOutputPlaceholder" readonly></textarea>
+        <button type="button" id="antwoord-document-rater-btn" class="document-rater-float-btn" data-document-rater="antwoord" aria-label="Gradeer dokument">🔍</button>
       </div>
+      <button class="btn" data-action="copy" data-target="antwoord-output" data-i18n="btnCopyAnswer">Kopieer antwoord</button>
     </section>
+
+    <div id="rater-panel" class="rater-panel" style="display: none" aria-hidden="true">
+      <div class="rater-panel-inner">
+        <button type="button" id="rater-close" class="rater-panel-close" aria-label="Sluit">&times;</button>
+        <h2 id="rater-panel-title" class="rater-panel-title">Dokument Gradering</h2>
+        <p id="rater-loading" class="rater-loading" hidden>Besig om te gradeer...</p>
+        <div id="rater-error" class="rater-error" hidden></div>
+        <div id="rater-content" class="rater-content" hidden>
+          <div id="rater-rows" class="rater-rows"></div>
+          <div class="rater-overall-wrap">
+            <span id="rater-overall-label" class="rater-overall-label">Totaal</span>
+            <span id="rater-overall-score" class="rater-overall-score rater-band-mid">—</span>
+          </div>
+          <h3 id="rater-rec-title" class="rater-rec-title">Aanbevelings</h3>
+          <ul id="rater-recommendations" class="rater-recommendations"></ul>
+        </div>
+      </div>
+    </div>
   </main>
   <p class="developer-credit-hint">Klik op embleem om na die tuisblad te gaan</p>
   <div class="developer-credit-row">
@@ -178,7 +371,7 @@
       <h2 id="app-info-title" class="info-modal-title" tabindex="-1">Hallo daar!</h2>
       <div class="info-modal-body">
         <p>Dikta-Tor is jou eie slim diktafoon op jou foon. Praat en Dikta-Tor skryf vir jou — so eenvoudig soos dit.</p>
-        <p>Geen tikfoute nie. Geen tydmors nie. Dikta-Tor help jou met e-posse, briewe, WhatsApp-boodskappe, klagtes, versoeke, verslae, aansoeke, en enige ander skryfwerk wat jy normaalweg doen.</p>
+        <p>Geen tikfoute nie. Geen tydmors nie. Dikta-Tor help jou met e-posse, briewe, kort boodskappe, klagtes, versoeke, verslae, aansoeke, en enige ander skryfwerk wat jy normaalweg doen.</p>
         <hr />
         <p><strong>Hoeveel tyd kan dit spaar?</strong></p>
         <p>Die meeste mense tik 20 tot 40 woorde per minuut. Die meeste mense praat ongeveer 130 woorde per minuut. Dit beteken Dikta-Tor kan jou drie tot vier keer vinniger laat werk as om te tik.</p>
@@ -198,24 +391,55 @@
         <p class="info-icon-help-intro">Langs die teksveld is ’n paar nuttige knoppies. (Die blou <strong>i</strong>-knoppie open hierdie venster.)</p>
         <div class="info-icon-help-list">
           <div class="info-icon-help-row">
-            <img src="/copy.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
+            <div class="info-icon-help-thumb">
+              <img src="/copy.png" alt="" class="info-icon-help-img info-icon-help-img--tool" loading="lazy" />
+            </div>
             <p><strong>K:</strong> Kopieer die teks wat in die teksveld is.</p>
           </div>
           <div class="info-icon-help-row">
-            <img src="/paste.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
+            <div class="info-icon-help-thumb">
+              <img src="/paste.png" alt="" class="info-icon-help-img info-icon-help-img--tool" loading="lazy" />
+            </div>
             <p><strong>P:</strong> Plak wat in die foon/rekenaar se geheue is.</p>
           </div>
           <div class="info-icon-help-row">
-            <img src="/broom.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
+            <div class="info-icon-help-thumb">
+              <img src="/broom.png" alt="" class="info-icon-help-img info-icon-help-img--tool" loading="lazy" />
+            </div>
             <p><strong>Broom:</strong> Vee uit wat in die teksveld is.</p>
           </div>
           <div class="info-icon-help-row">
-            <img src="/walogo1.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
-            <p><strong>WhatsApp:</strong> Stuur die teksveld se inhoud aan iemand deur WhatsApp.</p>
+            <div class="info-icon-help-thumb">
+              <img src="/emailbutton.png" alt="" class="info-icon-help-img info-icon-help-img--btn" loading="lazy" />
+            </div>
+            <p>Skryf die teks in die formaat van ’n E-pos</p>
           </div>
           <div class="info-icon-help-row">
-            <img src="/share.png" alt="" class="info-icon-help-img" width="48" height="48" loading="lazy" />
-            <p><strong>Deel:</strong> Deel hierdie app met ander deur WhatsApp.</p>
+            <div class="info-icon-help-thumb">
+              <img src="/briefbutton.png" alt="" class="info-icon-help-img info-icon-help-img--btn" loading="lazy" />
+            </div>
+            <p>Skryf die teks in die formaat van ’n brief</p>
+          </div>
+          <div class="info-icon-help-row">
+            <div class="info-icon-help-thumb">
+              <img src="/mywords.png" alt="" class="info-icon-help-img info-icon-help-img--tall" loading="lazy" />
+            </div>
+            <p>Professioneel</p>
+          </div>
+          <div class="info-icon-help-row">
+            <div class="info-icon-help-thumb">
+              <img src="/pro.png" alt="" class="info-icon-help-img info-icon-help-img--tall" loading="lazy" />
+            </div>
+            <p>Dikta-Tor verstaan die konteks en skryf jou woorde oor op ’n professionele formaat</p>
+          </div>
+          <div class="info-icon-help-row">
+            <div class="info-icon-help-thumb">
+              <img src="/respond.png" alt="" class="info-icon-help-img info-icon-help-img--tall" loading="lazy" />
+            </div>
+            <p>
+              Voeg die e-pos by wat jy ontvang het, gee Dikta-Tor jou instruksie en hy verstaan die e-pos ontvang en jou
+              instruksie en skryf ’n goed geformuleerde e-pos as antwoord
+            </p>
           </div>
         </div>
         <hr />
@@ -223,10 +447,10 @@
         <p>Dikta-Tor het vier hooffunksies.</p>
         <hr />
         <p><strong>FUNKSIE 1 — Praat en kry netjiese teks</strong></p>
-        <p>Druk “Gesels met Dikta-Tor”, praat natuurlik, en druk “Moeg gepraat” as jy klaar is. Jou woorde verskyn op die skerm.</p>
+        <p>Druk “Direk”, praat natuurlik, en druk “Moeg gepraat” as jy klaar is. Jou woorde verskyn op die skerm.</p>
         <p>Dan kan jy kies tussen:</p>
-        <p><strong>“Herskryf in my woorde”</strong><br />Dikta-Tor maak jou teks netjies, maar hou by jou eie styl.</p>
-        <p><strong>“Herskryf in Dikta-Tor woorde”</strong><br />Hier herskryf Dikta-Tor jou boodskap meer professioneel en gepoleerd.</p>
+        <p><strong>Professioneel</strong><br />Dikta-Tor hou by jou eie woorde en betekenis, maar maak die sinne en leestekens reg.</p>
+        <p><strong>Herskryf in professionele woorde</strong><br />Hier herskryf Dikta-Tor jou boodskap meer professioneel en gepoleerd.</p>
         <p><strong>Jy sê:</strong></p>
         <p>“sê vir die ander kant hulle moet die stukke voor vrydag by ons inhandig anders gaan ons hof toe”</p>
         <p><strong>Dikta-Tor skryf:</strong></p>
@@ -241,14 +465,9 @@
         <p>Ons verwys na die uitstaande faktuur op u rekening. Ons wil u vriendelik versoek om betaling voor die einde van die huidige maand te reël. Indien betaling nie teen daardie datum ontvang word nie, sal ons ongelukkig verdere stappe moet oorweeg.</p>
         <p>Ons vertrou dat hierdie saak u dringende aandag sal geniet en sien uit daarna om die betaling betyds te ontvang.</p>
         <p>Met vriendelike groete</p>
-        <p><strong>WhatsApp-voorbeeld:</strong></p>
-        <p><strong>Jy sê:</strong></p>
-        <p>“stuur vir my vrou ’n WhatsApp en sê ek sal laat wees vanaand ek sit nog in ’n vergadering”</p>
-        <p><strong>Dikta-Tor skryf:</strong></p>
-        <p>“Hallo liefie. Ek gaan ongelukkig bietjie laat wees vanaand, want ek sit nog in ’n vergadering. Ek sal jou laat weet sodra ek oppad huis toe is.”</p>
         <hr />
         <p><strong>FUNKSIE 3 — Antwoord op ’n e-pos of brief</strong></p>
-        <p>Plak (Copy &amp; Paste 🙂) die boodskap wat jy ontvang het in, druk “Gesels met Dikta-Tor”, sê wat jy wil antwoord, druk “Moeg gepraat”, en kies dan die antwoord-opsie.</p>
+        <p>Plak (Copy &amp; Paste 🙂) die boodskap wat jy ontvang het in, druk “Direk”, sê wat jy wil antwoord, druk “Moeg gepraat”, en kies dan die antwoord-opsie.</p>
         <p><strong>Jy ontvang:</strong></p>
         <p>“Dear Sir/Madam, We refer to your account which is in arrears. Should payment not be received within 7 days, we will have no option but to proceed with legal action.”</p>
         <p><strong>Jy sê:</strong></p>
@@ -273,7 +492,7 @@
         <hr />
         <p><strong>’n Laaste woord</strong></p>
         <p>Dikta-Tor is gratis. Ek kry niks hieruit nie. Ek het dit gebou omdat ek glo: as ons mekaar nie help nie, gaan niemand ons help nie. Afrikaanssprekendes verdien gereedskap wat vir hulle werk — in hul eie taal.</p>
-        <p>Ek sal dit opreg waardeer as jy Dikta-Tor met jou vriende en familie deel, sodat soveel as moontlik Afrikaanssprekendes voordeel kan trek uit hierdie gratis hulpmiddel wat produktiwiteit verbeter. Ek het ook ’n knoppie bygevoeg wat WhatsApp outomaties oopmaak en die skakel na die app vir jou gereed sit, sodat jy dit maklik met individue of groepe op WhatsApp kan deel.</p>
+        <p>Ek sal dit opreg waardeer as jy Dikta-Tor met jou vriende en familie deel, sodat soveel as moontlik Afrikaanssprekendes voordeel kan trek uit hierdie gratis hulpmiddel wat produktiwiteit verbeter.</p>
         <p>Dikta-Tor werk ook op ’n skootrekenaar, wat dit selfs meer produktief maak by die werk.</p>
         <p>Ek gaan ook aanhou werk om Dikta-Tor voortdurend te verbeter. Daarom sal ek dit waardeer as jy die app gradeer en terugvoer gee. Jou terugvoer help my om dit beter, slimmer en nuttiger vir almal te maak.</p>
       </div>
@@ -295,7 +514,7 @@
   <div id="feedback-modal" class="info-modal hidden" role="dialog" aria-modal="true" aria-labelledby="feedback-title" aria-hidden="true">
     <div class="info-modal-backdrop" id="feedback-backdrop" tabindex="-1"></div>
     <div class="info-modal-panel feedback-panel">
-      <h2 id="feedback-title" class="info-modal-title" tabindex="-1">Evalueer Dikta-Tor</h2>
+      <h2 id="feedback-title" class="info-modal-title" tabindex="-1">Evalueer</h2>
       <div class="info-modal-body">
         <div class="feedback-subcontainer">
           <p class="feedback-question">Hoe sal jy Dikta-Tor beoordeel?</p>
@@ -370,8 +589,33 @@
           <textarea id="freeform-feedback-text" class="input-box feedback-text" data-i18n-placeholder="freeformPlaceholder"></textarea>
         </div>
         <div class="btn-grid freeform-record-actions">
-          <button class="btn primary" type="button" data-action="start" data-target="freeform-feedback-text" data-i18n="btnStart">Begin</button>
-          <button class="btn" type="button" data-action="stop" data-i18n="btnStop">Stop</button>
+          <button class="btn primary btn-start-dictate" type="button" data-action="start" data-target="freeform-feedback-text" data-i18n="btnStart">
+            <span class="btn-start-icon-slot" aria-hidden="true">
+              <span class="btn-start-mic">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+                  <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+                  <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+                </svg>
+              </span>
+              <span class="btn-start-ear">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M7 10.5C7 7.46 9.46 5 12.5 5c2.6 0 4.7 1.9 5 4.4" />
+                  <path d="M10.5 9.5v5a2 2 0 0 0 4 0v-5a2 2 0 0 0-4 0z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" />
+                  <path d="M17.5 8.5c1.3 1 2 2.4 2 3.9" />
+                  <path d="M19.8 6.8c1.8 1.5 2.7 3.6 2.7 5.7" />
+                </svg>
+              </span>
+            </span>
+            <span class="btn-label"></span>
+          </button>
+          <button class="btn btn-stop-dictate" type="button" data-action="stop" tabindex="-1" data-i18n="btnStop">
+            <span class="btn-stop-mic" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
+                <path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3 3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/>
+              </svg>
+            </span>
+            <span class="btn-label"></span>
+          </button>
         </div>
       </div>
       <div class="btn-grid feedback-actions">
