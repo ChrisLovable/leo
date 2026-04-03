@@ -65,7 +65,7 @@
               <button type="button" id="diktafoon-tts-btn" class="diktafoon-tts-float hidden" data-action="diktafoon-tts" aria-label="Luister een keer">
                 <span class="textbox-action-label">Luister</span>
                 <span class="diktafoon-tts-float-icon" aria-hidden="true">
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="56" height="56" fill="currentColor" focusable="false" class="diktafoon-float-svg">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false" class="diktafoon-float-svg">
                     <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
                     <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
                   </svg>
@@ -73,7 +73,7 @@
               </button>
               <button type="button" id="diktafoon-magnifier-btn" class="diktafoon-magnifier-float" data-action="focus-input" data-target="diktafoon-text" aria-label="Fokus teks">
                 <span class="diktafoon-magnifier-float-icon" aria-hidden="true">
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" class="diktafoon-float-svg">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" focusable="false" class="diktafoon-float-svg">
                     <circle cx="11" cy="11" r="8"/>
                     <path d="m21 21-4.35-4.35"/>
                   </svg>
@@ -279,6 +279,10 @@
 
     <section class="tab-panel" id="tab-antwoord">
       <button class="btn action-wide" type="button" data-action="open-diktafoon" data-i18n="backToDictation">Terug na Diktafoon</button>
+      <div class="outlook-antwoord-row">
+        <button type="button" class="btn outlook-mail-btn" id="outlook-fetch-btn" data-i18n="outlookFetch">📥 Haal uit Outlook</button>
+        <button type="button" class="outlook-disconnect" id="outlook-disconnect" data-i18n="outlookDisconnect">Ontkoppel Outlook</button>
+      </div>
       <textarea id="antwoord-context" class="input-box" placeholder="Plak konteks / bron-teks hier..." data-i18n-placeholder="answerContextPlaceholder"></textarea>
       <div class="input-record-shell">
         <textarea id="antwoord-vraag" class="input-box" placeholder="Praat of tik jou vraag hier..." data-i18n-placeholder="answerQuestionPlaceholder"></textarea>
@@ -325,20 +329,22 @@
       <button class="btn" data-action="copy" data-target="antwoord-output" data-i18n="btnCopyAnswer">Kopieer antwoord</button>
     </section>
 
-    <div id="rater-panel" class="rater-panel" style="display: none" aria-hidden="true">
-      <div class="rater-panel-inner">
-        <button type="button" id="rater-close" class="rater-panel-close" aria-label="Sluit">&times;</button>
-        <h2 id="rater-panel-title" class="rater-panel-title">Dokument Gradering</h2>
-        <p id="rater-loading" class="rater-loading" hidden>Besig om te gradeer...</p>
-        <div id="rater-error" class="rater-error" hidden></div>
-        <div id="rater-content" class="rater-content" hidden>
-          <div id="rater-rows" class="rater-rows"></div>
-          <div class="rater-overall-wrap">
-            <span id="rater-overall-label" class="rater-overall-label">Totaal</span>
-            <span id="rater-overall-score" class="rater-overall-score rater-band-mid">—</span>
+    <div id="rater-panel-shelf" class="rater-panel-shelf" aria-hidden="true">
+      <div id="rater-panel" class="rater-panel rater-panel--overlay" style="display: none" aria-hidden="true">
+        <div class="rater-panel-inner">
+          <button type="button" id="rater-close" class="rater-panel-close" aria-label="Sluit">&times;</button>
+          <h2 id="rater-panel-title" class="rater-panel-title">Dokument Gradering</h2>
+          <p id="rater-loading" class="rater-loading" hidden>Besig om te gradeer...</p>
+          <div id="rater-error" class="rater-error" hidden></div>
+          <div id="rater-content" class="rater-content" hidden>
+            <div id="rater-rows" class="rater-rows"></div>
+            <div class="rater-overall-wrap">
+              <span id="rater-overall-label" class="rater-overall-label">Totaal</span>
+              <span id="rater-overall-score" class="rater-overall-score rater-band-mid">—</span>
+            </div>
+            <h3 id="rater-rec-title" class="rater-rec-title">Aanbevelings</h3>
+            <ul id="rater-recommendations" class="rater-recommendations"></ul>
           </div>
-          <h3 id="rater-rec-title" class="rater-rec-title">Aanbevelings</h3>
-          <ul id="rater-recommendations" class="rater-recommendations"></ul>
         </div>
       </div>
     </div>
@@ -622,6 +628,18 @@
         <button type="button" class="btn" id="freeform-feedback-submit" data-i18n="freeformSubmit">Stuur</button>
         <button type="button" class="btn" id="freeform-feedback-back" data-i18n="freeformBack">Terug</button>
       </div>
+    </div>
+  </div>
+
+  <div id="outlook-modal" class="outlook-modal hidden" role="dialog" aria-modal="true" aria-labelledby="outlook-modal-title" aria-hidden="true">
+    <div class="outlook-modal-backdrop" id="outlook-modal-backdrop" tabindex="-1"></div>
+    <div class="outlook-modal-panel">
+      <div class="outlook-modal-head">
+        <h2 id="outlook-modal-title" class="outlook-modal-title" data-i18n="outlookModalTitle">Outlook</h2>
+        <button type="button" class="outlook-modal-close" id="outlook-modal-close" aria-label="Close">&times;</button>
+      </div>
+      <p id="outlook-modal-status" class="outlook-modal-status"></p>
+      <ul id="outlook-msg-list" class="outlook-msg-list" role="listbox" aria-labelledby="outlook-modal-title"></ul>
     </div>
   </div>
 

@@ -154,6 +154,14 @@ const MESSAGES = {
     raterDimGrammar: "Grammatika",
     raterDimNaturalness: "Natuurlikheid",
     raterDimCompleteness: "Volledigheid",
+    outlookFetch: "📥 Haal uit Outlook",
+    outlookDisconnect: "Ontkoppel Outlook",
+    outlookModalTitle: "Kies ’n boodskap",
+    outlookLoading: "Laai boodskappe…",
+    outlookError: "Kon nie Outlook laai nie",
+    outlookEmpty: "Geen boodskappe nie",
+    outlookDisconnected: "Outlook ontkoppel",
+    outlookPopupBlocked: "Pop-up geblokkeer — laat toe vir Outlook-aanmelding",
   },
   en: {
     raterTitle: "Document Rating",
@@ -169,6 +177,14 @@ const MESSAGES = {
     raterDimGrammar: "Grammar",
     raterDimNaturalness: "Naturalness",
     raterDimCompleteness: "Completeness",
+    outlookFetch: "📥 Fetch from Outlook",
+    outlookDisconnect: "Disconnect Outlook",
+    outlookModalTitle: "Choose a message",
+    outlookLoading: "Loading messages…",
+    outlookError: "Could not load Outlook",
+    outlookEmpty: "No messages",
+    outlookDisconnected: "Outlook disconnected",
+    outlookPopupBlocked: "Pop-up blocked — allow pop-ups to sign in to Outlook",
   },
 };
 
@@ -457,7 +473,25 @@ function getFormatForDocumentRater(scope) {
   return documentRaterDiktafoonFormat;
 }
 
-function showRaterPanelLoading() {
+function mountRaterPanelForScope(scope) {
+  const panel = document.getElementById("rater-panel");
+  if (!panel) {
+    return;
+  }
+  let mount = null;
+  if (scope === "epos") {
+    mount = document.querySelector("#tab-epos .output-textarea-rater-wrap");
+  } else if (scope === "antwoord") {
+    mount = document.querySelector("#tab-antwoord .output-textarea-rater-wrap");
+  } else {
+    mount = document.querySelector("#tab-diktafoon .diktafoon-textarea-frame");
+  }
+  if (mount) {
+    mount.appendChild(panel);
+  }
+}
+
+function showRaterPanelLoading(scope) {
   const panel = document.getElementById("rater-panel");
   const loading = document.getElementById("rater-loading");
   const content = document.getElementById("rater-content");
@@ -465,15 +499,15 @@ function showRaterPanelLoading() {
   if (!panel || !loading || !content || !err) {
     return;
   }
+  mountRaterPanelForScope(scope);
   buildRaterRowsIfNeeded();
   syncDocumentRaterChrome();
   err.hidden = true;
   err.textContent = "";
   content.hidden = true;
   loading.hidden = false;
-  panel.style.display = "block";
+  panel.style.display = "flex";
   panel.setAttribute("aria-hidden", "false");
-  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function showRaterPanelError(message) {
@@ -537,11 +571,15 @@ function renderDocumentRaterResult(data) {
 
 function hideRaterPanel() {
   const panel = document.getElementById("rater-panel");
+  const shelf = document.getElementById("rater-panel-shelf");
   if (!panel) {
     return;
   }
   panel.style.display = "none";
   panel.setAttribute("aria-hidden", "true");
+  if (shelf) {
+    shelf.appendChild(panel);
+  }
 }
 
 function bindDocumentRater() {
@@ -560,7 +598,7 @@ function bindDocumentRater() {
       }
       const input = getInputForDocumentRater(scope);
       const format = getFormatForDocumentRater(scope);
-      showRaterPanelLoading();
+      showRaterPanelLoading(scope);
       try {
         const data = await rateDocument({
           input,
@@ -587,6 +625,8 @@ function setup() {
   debug(`speech api: ${Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)}`);
   debug(`fallback preset: ${useBrowserSpeechFallback ? "on" : "off"}`);
   bindTabs();
+  maybeOpenOutlookAnswerTab();
+  bindOutlookMail();
   bindGenericButtons();
   bindAiButtons();
   bindDocumentRater();
@@ -829,6 +869,200 @@ function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+const OUTLOOK_TOKEN_KEY = "outlook_token";
+let outlookMessagesCache = [];
+
+function outlookBodyPreview100(body) {
+  const t = String(body || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (t.length <= 100) return t;
+  return `${t.slice(0, 100)}…`;
+}
+
+function maybeOpenOutlookAnswerTab() {
+  try {
+    const u = new URL(window.location.href);
+    if (u.searchParams.get("outlook") === "1") {
+      switchPanel("antwoord");
+      u.searchParams.delete("outlook");
+      const qs = u.searchParams.toString();
+      const next = `${u.pathname}${qs ? `?${qs}` : ""}${u.hash}`;
+      window.history.replaceState({}, "", next);
+    }
+  } catch (_err) {
+    /* ignore */
+  }
+}
+
+function bindOutlookMail() {
+  const fetchBtn = document.getElementById("outlook-fetch-btn");
+  const disconnect = document.getElementById("outlook-disconnect");
+  const modal = document.getElementById("outlook-modal");
+  const closeBtn = document.getElementById("outlook-modal-close");
+  const listEl = document.getElementById("outlook-msg-list");
+  const modalStatusEl = document.getElementById("outlook-modal-status");
+  const modalPanel = modal?.querySelector(".outlook-modal-panel");
+
+  if (!fetchBtn || !modal || !listEl) {
+    return;
+  }
+
+  function openOutlookModal() {
+    modal.classList.remove("hidden");
+    modal.setAttribute("aria-hidden", "false");
+  }
+
+  function closeOutlookModal() {
+    modal.classList.add("hidden");
+    modal.setAttribute("aria-hidden", "true");
+    if (modalStatusEl) modalStatusEl.textContent = "";
+    listEl.innerHTML = "";
+  }
+
+  function setOutlookStatus(text) {
+    if (modalStatusEl) modalStatusEl.textContent = text || "";
+  }
+
+  function openOutlookAuthPopup() {
+    const url = `${window.location.origin}/api/outlook/auth?popup=1`;
+    const features = "width=500,height=600,left=80,top=80,scrollbars=yes,resizable=yes";
+    const w = window.open(url, "outlook_oauth", features);
+    if (!w) {
+      showToast(msg("outlookPopupBlocked"));
+      return null;
+    }
+    try {
+      w.focus();
+    } catch (_e) {
+      /* ignore */
+    }
+    return w;
+  }
+
+  async function loadOutlookMessagesIntoModal() {
+    let tok = null;
+    try {
+      tok = localStorage.getItem(OUTLOOK_TOKEN_KEY);
+    } catch (_e) {
+      tok = null;
+    }
+    if (!tok) {
+      openOutlookAuthPopup();
+      return;
+    }
+    openOutlookModal();
+    setOutlookStatus(msg("outlookLoading"));
+    listEl.innerHTML = "";
+    outlookMessagesCache = [];
+    try {
+      const r = await fetch(`/api/outlook/messages?token=${encodeURIComponent(tok)}`, { cache: "no-store" });
+      if (r.status === 401) {
+        try {
+          localStorage.removeItem(OUTLOOK_TOKEN_KEY);
+        } catch (_e2) {
+          /* ignore */
+        }
+        closeOutlookModal();
+        openOutlookAuthPopup();
+        return;
+      }
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        setOutlookStatus(j.error || msg("outlookError"));
+        return;
+      }
+      const arr = await r.json();
+      if (!Array.isArray(arr) || arr.length === 0) {
+        setOutlookStatus(msg("outlookEmpty"));
+        return;
+      }
+      outlookMessagesCache = arr;
+      setOutlookStatus("");
+      const frag = document.createDocumentFragment();
+      arr.forEach((m, i) => {
+        const li = document.createElement("li");
+        li.className = "outlook-msg-row";
+        li.dataset.index = String(i);
+        li.setAttribute("role", "option");
+        li.tabIndex = 0;
+        const main = document.createElement("div");
+        main.className = "outlook-msg-row-main";
+        const from = escapeHtml(m.from || "—");
+        const subj = escapeHtml(m.subject || "(no subject)");
+        const dateStr = m.date ? new Date(m.date).toLocaleString() : "—";
+        const dateEsc = escapeHtml(dateStr);
+        main.innerHTML = `<span class="outlook-msg-cell outlook-msg-from">${from}</span><span class="outlook-msg-sep" aria-hidden="true">|</span><span class="outlook-msg-cell outlook-msg-subj">${subj}</span><span class="outlook-msg-sep" aria-hidden="true">|</span><span class="outlook-msg-cell outlook-msg-date">${dateEsc}</span>`;
+        li.appendChild(main);
+        const prevText = outlookBodyPreview100(m.body);
+        if (prevText) {
+          const preview = document.createElement("div");
+          preview.className = "outlook-msg-preview";
+          preview.setAttribute("aria-hidden", "true");
+          preview.textContent = prevText;
+          li.appendChild(preview);
+        }
+        frag.appendChild(li);
+      });
+      listEl.appendChild(frag);
+    } catch (_err) {
+      setOutlookStatus(msg("outlookError"));
+    }
+  }
+
+  window.addEventListener("message", (e) => {
+    if (e.origin !== window.location.origin) return;
+    const d = e.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "dikta_outlook_token" && typeof d.access_token === "string") {
+      try {
+        localStorage.setItem(OUTLOOK_TOKEN_KEY, d.access_token);
+      } catch (_e) {
+        /* ignore */
+      }
+      switchPanel("antwoord");
+      void loadOutlookMessagesIntoModal();
+      return;
+    }
+    if (d.type === "dikta_outlook_oauth_error" && d.error != null) {
+      showToast(String(d.error));
+    }
+  });
+
+  disconnect?.addEventListener("click", () => {
+    try {
+      localStorage.removeItem(OUTLOOK_TOKEN_KEY);
+    } catch (_e) {
+      /* ignore */
+    }
+    showToast(msg("outlookDisconnected"));
+  });
+
+  modal.addEventListener("click", (e) => {
+    if (modalPanel && !modalPanel.contains(e.target)) {
+      closeOutlookModal();
+    }
+  });
+
+  closeBtn?.addEventListener("click", closeOutlookModal);
+
+  listEl.addEventListener("click", (e) => {
+    const row = e.target.closest(".outlook-msg-row");
+    if (!row) return;
+    const idx = Number(row.dataset.index);
+    const picked = outlookMessagesCache[idx];
+    if (!picked) return;
+    setInputValue("antwoord-context", picked.body || "");
+    const ta = document.getElementById("antwoord-context");
+    if (ta) autoGrowTextarea(ta);
+    closeOutlookModal();
+  });
+
+  fetchBtn.addEventListener("click", () => {
+    void loadOutlookMessagesIntoModal();
+  });
 }
 
 function openAdminStatsModal() {

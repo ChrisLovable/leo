@@ -686,6 +686,15 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
 .diktafoon-textarea-frame {
   position: relative;
   width: 100%;
+  /* Lets % max-height on absolute float column match textarea height */
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.diktafoon-textarea-frame > .input-box-visualizer-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .input-box-visualizer-wrap {
@@ -713,23 +722,26 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   min-height: min(14vh, 5.5rem);
   /* Let content drive height (see app.js autoGrowAll); cap so very long notes scroll inside */
   max-height: min(85vh, 48rem);
-  /* Extra right inset for TTS + magnifier column (56px icons) */
-  padding: 10px 72px 10px 10px;
+  /* Extra right inset for compact float column (rater + TTS + focus) */
+  padding: 10px 44px 10px 10px;
   font-size: 18px;
   line-height: 1.45;
 }
 
-/* TTS + magnifier: stacked top-right inside textarea frame */
+/* TTS + magnifier + rater: stacked top-right, sized to stay inside short textareas */
 .diktafoon-textarea-float-col {
   position: absolute;
-  top: 8px;
-  right: 6px;
+  top: 6px;
+  right: 4px;
   z-index: 12;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
+  max-height: calc(100% - 12px);
+  overflow: hidden;
   pointer-events: auto;
+  box-sizing: border-box;
 }
 
 /* Plain asset icons — same visual language as .textbox-action-icon row (no green pill / border). */
@@ -768,10 +780,10 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
 }
 
 .diktafoon-tts-float-icon .diktafoon-float-svg {
-  width: 56px;
-  height: 56px;
+  width: 24px;
+  height: 24px;
   display: block;
-  flex: 0 0 56px;
+  flex: 0 0 24px;
 }
 
 .diktafoon-tts-float:active:not(:disabled) {
@@ -810,25 +822,26 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
 }
 
 .diktafoon-magnifier-float-icon .diktafoon-float-svg {
-  width: 56px;
-  height: 56px;
+  width: 24px;
+  height: 24px;
   display: block;
-  flex: 0 0 56px;
+  flex: 0 0 24px;
 }
 
-/* Document rater — gold 🔍 on top of output areas */
+/* Document rater — gold 🔍 (compact to match float column) */
 .document-rater-float-btn {
   position: relative;
   z-index: 13;
-  width: 40px;
-  height: 40px;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
   padding: 0;
   margin: 0;
   border: 2px solid #d4af37;
-  border-radius: 8px;
+  border-radius: 6px;
   background: #111;
   color: #d4af37;
-  font-size: 1.15rem;
+  font-size: 0.82rem;
   line-height: 1;
   cursor: pointer;
   display: flex;
@@ -851,23 +864,152 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
 }
 
 .output-textarea-rater-wrap .input-box.output {
-  padding-right: 52px;
-  padding-top: 12px;
+  padding-right: 40px;
+  padding-top: 10px;
 }
 
 .output-textarea-rater-wrap .document-rater-float-btn {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  font-size: 0.82rem;
 }
 
-/* Rater results panel */
+/* Off-DOM holder when panel is closed (panel is moved into textarea mounts when open) */
+.rater-panel-shelf {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Rater results panel (default / fallback) */
 .rater-panel {
   width: 100%;
   max-width: var(--app-max-w);
   margin: 16px auto 0;
   padding: 0 16px 24px;
   box-sizing: border-box;
+}
+
+/* Overlay inside dictation frame or output textarea wrap */
+.diktafoon-textarea-frame > .rater-panel--overlay,
+.output-textarea-rater-wrap > .rater-panel--overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 6px;
+  box-sizing: border-box;
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  background: rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(5px);
+  border-radius: 8px;
+}
+
+.rater-panel--overlay .rater-panel-inner {
+  position: relative;
+  max-height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Tighter grading UI when overlay sits inside a textarea */
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-panel-inner,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-panel-inner {
+  padding: 8px 32px 8px 8px;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-panel-close,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-panel-close {
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  font-size: 1.2rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-panel-title,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-panel-title {
+  margin: 0 30px 6px 0;
+  font-size: 0.95rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-loading,
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-error,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-loading,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-error {
+  font-size: 0.8rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-row,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-row {
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-dim-label,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-dim-label {
+  font-size: 0.68rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-bar-bg,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-bar-bg {
+  height: 6px;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-dim-score,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-dim-score {
+  font-size: 0.65rem;
+  min-width: 2rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-overall-wrap,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-overall-wrap {
+  margin: 8px 0 6px;
+  padding-top: 6px;
+  gap: 8px;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-overall-label,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-overall-label {
+  font-size: 0.8rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-overall-score,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-overall-score {
+  font-size: 1.35rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-rec-title,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-rec-title {
+  margin: 0 0 4px;
+  font-size: 0.82rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-recommendations,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-recommendations {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  padding-left: 1rem;
+}
+
+.diktafoon-textarea-frame > .rater-panel--overlay .rater-recommendations li,
+.output-textarea-rater-wrap > .rater-panel--overlay .rater-recommendations li {
+  margin-bottom: 3px;
 }
 
 .rater-panel-inner {
@@ -2199,4 +2341,216 @@ body.is-recording .tab-panel.active .btn-grid {
 /* Idle: green bar buttons must accept clicks (overrides any stray recording rules). */
 body:not(.is-recording) button.btn {
   pointer-events: auto !important;
+}
+
+/* —— Outlook (Antwoord email) —— */
+.outlook-antwoord-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.btn.outlook-mail-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid #2a6a2a;
+  font-weight: 700;
+  color: #d4af37;
+  background: linear-gradient(160deg, #3a7a3a 0%, #1a4a1a 50%, #0f300f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.btn.outlook-mail-btn::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 42%;
+  pointer-events: none;
+  border-radius: 10px 10px 40% 40%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+.btn.outlook-mail-btn:hover {
+  filter: brightness(1.06);
+}
+
+.outlook-disconnect {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.8rem;
+  color: #888888;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.outlook-disconnect:hover {
+  color: #aaaaaa;
+}
+
+.outlook-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.outlook-modal.hidden {
+  display: none !important;
+}
+
+.outlook-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.outlook-modal-panel {
+  position: relative;
+  z-index: 1;
+  width: min(100%, var(--app-max-w));
+  max-height: min(88vh, 620px);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 14px 12px;
+  border-radius: 12px;
+  border: 1px solid #d4af37;
+  background: #111111;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.85);
+}
+
+.outlook-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.outlook-modal-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #d4af37;
+}
+
+.outlook-modal-close {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #d4af37;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.outlook-modal-close:hover {
+  background: rgba(212, 175, 55, 0.12);
+}
+
+.outlook-modal-status {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: #aaaaaa;
+  min-height: 1.2em;
+}
+
+.outlook-msg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 120px;
+}
+
+.outlook-msg-row {
+  display: block;
+  padding: 10px 10px;
+  margin: 0;
+  background: #1a1a1a;
+  color: #cccccc;
+  border-bottom: 1px solid #222222;
+  border-left: 3px solid transparent;
+  box-sizing: border-box;
+  cursor: pointer;
+  font-size: 0.88rem;
+  line-height: 1.35;
+}
+
+.outlook-msg-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.outlook-msg-row:hover,
+.outlook-msg-row:focus-within {
+  outline: none;
+  background: rgba(212, 175, 55, 0.14);
+  color: #e8e8e8;
+  border-left-color: #d4af37;
+}
+
+.outlook-msg-row:focus-visible {
+  box-shadow: inset 0 0 0 1px #d4af37;
+}
+
+.outlook-msg-preview {
+  display: none;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #2a2a2a;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #999999;
+  word-break: break-word;
+}
+
+.outlook-msg-row:hover .outlook-msg-preview,
+.outlook-msg-row:focus-within .outlook-msg-preview {
+  display: block;
+}
+
+.outlook-msg-sep {
+  color: #666666;
+  user-select: none;
+}
+
+.outlook-msg-cell {
+  min-width: 0;
+}
+
+.outlook-msg-from {
+  flex: 0 1 auto;
+  max-width: 100%;
+  font-weight: 600;
+}
+
+.outlook-msg-subj {
+  flex: 1 1 180px;
+  word-break: break-word;
+}
+
+.outlook-msg-date {
+  flex: 0 0 auto;
+  color: #999999;
+  font-size: 0.82rem;
 }

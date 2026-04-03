@@ -9,6 +9,95 @@ require("dotenv").config();
 const express = require("express");
 const path = require("path");
 const crypto = require("crypto");
+require("@azure/msal-node");
+
+const MICROSOFT_REDIRECT_URI =
+  process.env.NODE_ENV === "production"
+    ? String(process.env.MICROSOFT_REDIRECT_URI_PROD || "").trim()
+    : String(process.env.MICROSOFT_REDIRECT_URI_LOCAL || "").trim();
+
+function getOutlookOAuthConfig() {
+  return {
+    clientId: String(process.env.MICROSOFT_CLIENT_ID || "").trim(),
+    clientSecret: String(process.env.MICROSOFT_CLIENT_SECRET || "").trim(),
+    redirectUri: MICROSOFT_REDIRECT_URI,
+  };
+}
+
+function outlookStripHtml(html) {
+  if (!html) return "";
+  return String(html)
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function outlookCallbackWantsJson(req) {
+  return String(req.query.format || "").toLowerCase() === "json";
+}
+
+function outlookFormatFromAddress(fromObj) {
+  if (!fromObj || !fromObj.emailAddress) return "";
+  const { name, address } = fromObj.emailAddress;
+  const n = String(name || "").trim();
+  const a = String(address || "").trim();
+  if (n && a) return `${n} <${a}>`;
+  return n || a || "";
+}
+
+function getAppOrigin(req) {
+  const xfProto = String(req.get("x-forwarded-proto") || "")
+    .split(",")[0]
+    .trim();
+  const proto = (xfProto || req.protocol || "http").replace(/:$/, "");
+  const host = String(req.get("x-forwarded-host") || req.get("host") || "")
+    .split(",")[0]
+    .trim();
+  if (!host) return "";
+  return `${proto}://${host}`;
+}
+
+function outlookPopupOAuthDoneHtml(parentOrigin, accessToken) {
+  const originLit = JSON.stringify(parentOrigin);
+  const tokenLit = JSON.stringify(accessToken);
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Outlook</title></head><body><script>
+(function(){
+  var origin = ${originLit};
+  try {
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage({ type: "dikta_outlook_token", access_token: ${tokenLit} }, origin);
+    }
+  } catch (e) {}
+  window.close();
+})();
+</script><p style="font-family:sans-serif;background:#0A0A0A;color:#888;padding:1rem;font-size:14px;">Venster sluit…</p></body></html>`;
+}
+
+function outlookPopupOAuthErrorHtml(parentOrigin, errorMessage) {
+  const originLit = JSON.stringify(parentOrigin);
+  const errLit = JSON.stringify(String(errorMessage || "OAuth error"));
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Outlook</title></head><body><script>
+(function(){
+  var origin = ${originLit};
+  try {
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage({ type: "dikta_outlook_oauth_error", error: ${errLit} }, origin);
+    }
+  } catch (e) {}
+  window.close();
+})();
+</script><p style="font-family:sans-serif;background:#0A0A0A;color:#c99;padding:1rem;font-size:14px;">${String(errorMessage || "OAuth error")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")}</p></body></html>`;
+}
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -215,6 +304,154 @@ app.get("/api/config", (_req, res) => {
   res.json({
     gaMeasurementId: gaMeasurementId && /^G-[A-Z0-9]+$/i.test(gaMeasurementId) ? gaMeasurementId : null,
   });
+});
+
+app.get("/api/outlook/auth", (req, res) => {
+  const { clientId, redirectUri } = getOutlookOAuthConfig();
+  if (!clientId || !redirectUri) {
+    return res.status(503).json({ error: "Outlook is not configured (missing client id or redirect URI)." });
+  }
+  const authUrl = new URL("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize");
+  authUrl.searchParams.set("client_id", clientId);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("redirect_uri", redirectUri);
+  authUrl.searchParams.set("scope", "Mail.Read offline_access");
+  authUrl.searchParams.set("response_mode", "query");
+  if (String(req.query.popup || "") === "1") {
+    authUrl.searchParams.set("state", "popup");
+  }
+  res.redirect(302, authUrl.toString());
+});
+
+app.get("/api/outlook/callback", async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  const oauthErr = req.query.error ? String(req.query.error) : "";
+  const oauthDesc = req.query.error_description ? String(req.query.error_description) : "";
+  const code = req.query.code ? String(req.query.code) : "";
+  const { clientId, clientSecret, redirectUri } = getOutlookOAuthConfig();
+  const isPopupFlow = String(req.query.state || "") === "popup";
+  const parentOrigin = getAppOrigin(req);
+
+  const fail = (status, message) => {
+    if (outlookCallbackWantsJson(req)) {
+      return res.status(status).json({ error: message });
+    }
+    if (isPopupFlow && parentOrigin) {
+      return res
+        .status(status)
+        .type("html")
+        .send(outlookPopupOAuthErrorHtml(parentOrigin, String(message || "OAuth error")));
+    }
+    if (isPopupFlow && !parentOrigin) {
+      const safe = String(message || "OAuth error").replace(/</g, "&lt;");
+      return res.status(status).type("html")
+        .send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Outlook</title></head><body style="background:#0A0A0A;color:#ccc;font-family:sans-serif;padding:1.5rem;"><p>${safe}</p><p><button type="button" onclick="window.close()">Sluit venster</button></p></body></html>`);
+    }
+    const safe = String(message || "OAuth error").replace(/</g, "&lt;");
+    return res.status(status).type("html").send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Outlook</title></head><body style="background:#0A0A0A;color:#ccc;font-family:sans-serif;padding:1.5rem;"><p>${safe}</p></body></html>`);
+  };
+
+  if (oauthErr) {
+    return fail(400, oauthDesc || oauthErr);
+  }
+  if (!code) {
+    return fail(400, "Missing authorization code.");
+  }
+  if (!clientId || !clientSecret || !redirectUri) {
+    return fail(503, "Outlook is not configured on the server.");
+  }
+
+  const tokenUrl = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+  const body = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    code,
+    redirect_uri: redirectUri,
+    grant_type: "authorization_code",
+  });
+
+  let tokenJson;
+  try {
+    const tokenRes = await fetch(tokenUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+    tokenJson = await tokenRes.json().catch(() => ({}));
+    if (!tokenRes.ok) {
+      const msg =
+        tokenJson.error_description ||
+        tokenJson.error ||
+        `Token request failed (${tokenRes.status})`;
+      return fail(400, String(msg));
+    }
+  } catch (_e) {
+    return fail(502, "Token request failed.");
+  }
+
+  const accessToken = tokenJson.access_token ? String(tokenJson.access_token) : "";
+  if (!accessToken) {
+    return fail(400, "No access token in response.");
+  }
+
+  if (outlookCallbackWantsJson(req)) {
+    return res.json({ access_token: accessToken });
+  }
+
+  if (isPopupFlow && parentOrigin) {
+    return res.type("html").send(outlookPopupOAuthDoneHtml(parentOrigin, accessToken));
+  }
+  if (isPopupFlow && !parentOrigin) {
+    return res.type("html").send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Outlook</title></head><body style="background:#0A0A0A;color:#ccc;padding:1.5rem;font-family:sans-serif"><p>Aanmeld het geslaag, maar die bediener kon nie die app-URL bepaal nie. Sluit hierdie venster en kontroleer dat <code>X-Forwarded-Host</code> / <code>Host</code> korrek is.</p><p><button type="button" onclick="window.close()">Sluit</button></p></body></html>`);
+  }
+
+  const tokenLiteral = JSON.stringify(accessToken);
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Outlook</title></head><body><script>
+(function(){
+  try { localStorage.setItem("outlook_token", ${tokenLiteral}); } catch (e) {}
+  window.location.replace("/?outlook=1");
+})();
+</script><p style="font-family:sans-serif">Gaan terug na Dikta-Tor…</p></body></html>`;
+  return res.type("html").send(html);
+});
+
+app.get("/api/outlook/messages", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const token = req.query.token ? String(req.query.token) : "";
+  if (!token) {
+    return res.status(401).json({ error: "Missing token." });
+  }
+  const graphUrl = new URL("https://graph.microsoft.com/v1.0/me/messages");
+  graphUrl.searchParams.set("$top", "20");
+  graphUrl.searchParams.set("$select", "subject,from,receivedDateTime,body");
+  graphUrl.searchParams.set("$orderby", "receivedDateTime desc");
+
+  let data;
+  try {
+    const gRes = await fetch(graphUrl.toString(), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    data = await gRes.json().catch(() => ({}));
+    if (!gRes.ok) {
+      const msg = data.error?.message || data.error?.code || `Graph request failed (${gRes.status})`;
+      return res.status(gRes.status >= 400 && gRes.status < 600 ? gRes.status : 502).json({ error: String(msg) });
+    }
+  } catch (_e) {
+    return res.status(502).json({ error: "Graph request failed." });
+  }
+
+  const value = Array.isArray(data.value) ? data.value : [];
+  const mapped = value.map((m) => {
+    const bodyContent = m.body && typeof m.body.content === "string" ? m.body.content : "";
+    return {
+      id: m.id != null ? String(m.id) : "",
+      subject: m.subject != null ? String(m.subject) : "",
+      from: outlookFormatFromAddress(m.from),
+      date: m.receivedDateTime != null ? String(m.receivedDateTime) : "",
+      body: outlookStripHtml(bodyContent),
+    };
+  });
+  res.json(mapped);
 });
 
 app.post("/api/track/partner-link", (req, res) => {
@@ -434,38 +671,33 @@ app.post("/api/transcribe", async (req, res) => {
   }
 });
 
-function formatGoogleTtsHttpError(status, rawBody) {
-  let detail = rawBody;
-  try {
-    const j = JSON.parse(rawBody);
-    const msg = j?.error?.message || j?.error?.status;
-    if (msg) {
-      detail = msg;
+/** Google does not ship en-ZA Neural2 voices; env often wrongly sets en-ZA-Neural2-A. */
+function resolveGoogleTtsVoiceName(languageCode) {
+  const strip = (s) => String(s || "").trim().replace(/^['"]+|['"]+$/g, "");
+  if (languageCode === "en-ZA") {
+    const raw = strip(process.env.GOOGLE_TTS_VOICE_EN) || "en-ZA-Wavenet-A";
+    if (/neural2/i.test(raw)) {
+      console.warn(
+        JSON.stringify({
+          diktaTor: "google_tts_voice_en_invalid",
+          requested: raw,
+          using: "en-ZA-Wavenet-A",
+          hint: "Remove GOOGLE_TTS_VOICE_EN or set en-ZA-Wavenet-A / en-ZA-Standard-A",
+        }),
+      );
+      return "en-ZA-Wavenet-A";
     }
-  } catch {
-    /* keep rawBody */
+    return raw;
   }
-  const base = `Google TTS HTTP ${status}: ${detail}`.slice(0, 800);
-  if (status === 403 || /PERMISSION_DENIED|API key not valid|has been blocked/i.test(String(detail))) {
-    return (
-      `${base} — Enable “Cloud Text-to-Speech API”, check API key restrictions, billing on the GCP project.`
-    );
-  }
-  if (status === 400 && /voice|Voice|languageCode|not found/i.test(String(detail))) {
-    return `${base} — Use a valid voice for the language (e.g. af-ZA-Wavenet-A, en-ZA-Standard-A).`;
-  }
-  return base;
+  const af = strip(process.env.GOOGLE_TTS_VOICE_AF) || "af-ZA-Wavenet-A";
+  return af;
 }
 
 async function googleTTS(text, languageCode = "af-ZA") {
   const key = process.env.GOOGLE_TTS_API_KEY;
   if (!key) throw new Error("Missing GOOGLE_TTS_API_KEY");
 
-  /* en-ZA has no Neural2 voices on Cloud TTS; Standard/Wavenet names vary by project/API version. */
-  const voiceName =
-    languageCode === "en-ZA"
-      ? process.env.GOOGLE_TTS_VOICE_EN || "en-ZA-Wavenet-A"
-      : process.env.GOOGLE_TTS_VOICE_AF || "af-ZA-Wavenet-A";
+  const voiceName = resolveGoogleTtsVoiceName(languageCode);
 
   const body = {
     input: { text },
@@ -480,22 +712,34 @@ async function googleTTS(text, languageCode = "af-ZA") {
     },
   };
 
-  const response = await fetch(
-    `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(key)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    },
-  );
-
-  if (!response.ok) {
+  try {
+    const response = await fetch(
+      `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(key)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
     const raw = await response.text();
-    throw new Error(formatGoogleTtsHttpError(response.status, raw));
+    if (!response.ok) {
+      console.error("Google TTS API error:", response.status, raw);
+      const maxLen = 4000;
+      const detail = raw.length > maxLen ? `${raw.slice(0, maxLen)}…` : raw;
+      throw new Error(`Google TTS HTTP ${response.status}: ${detail}`);
+    }
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch (parseErr) {
+      console.error("Google TTS response not JSON:", raw.slice(0, 800));
+      throw new Error(`Google TTS: success body was not JSON (${response.status})`);
+    }
+    return data.audioContent;
+  } catch (err) {
+    console.error("TTS error:", err.message);
+    throw err;
   }
-
-  const data = await response.json();
-  return data.audioContent;
 }
 
 app.post("/api/tts", async (req, res) => {
@@ -511,7 +755,7 @@ app.post("/api/tts", async (req, res) => {
     if (text.length > maxChars) {
       return res.status(400).json({ error: `Text too long (max ${maxChars} characters).` });
     }
-    /* Body language: "af" → af-ZA + af-ZA-Wavenet-A; "en" → en-ZA + en-ZA-Standard-A (see googleTTS). */
+    /* Body language: "af" → af-ZA; "en" → en-ZA (voice from resolveGoogleTtsVoiceName). */
     const langRaw = String(req.body?.language ?? "af")
       .trim()
       .toLowerCase();
@@ -530,8 +774,9 @@ app.post("/api/tts", async (req, res) => {
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Cache-Control", "no-store");
     return res.send(buf);
-  } catch (error) {
-    return res.status(500).json({ error: error.message || "TTS failed." });
+  } catch (err) {
+    console.error("TTS error:", err.message);
+    return res.status(500).json({ error: err.message || "TTS failed." });
   }
 });
 
