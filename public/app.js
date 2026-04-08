@@ -233,9 +233,7 @@ let speechRecognition = null;
 let speechSessionStartText = "";
 let speechSessionBuffer = "";
 const isDesktop = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-let useBrowserSpeechFallback = isDesktop
-  ? localStorage.getItem("useBrowserSpeechFallback") === "1"
-  : localStorage.getItem("useBrowserSpeechFallback") !== "0";
+let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
 debug(`isDesktop=${isDesktop} useBrowserSpeechFallback=${useBrowserSpeechFallback}`);
 let recordingStartedAtMs = 0;
 let startPending = false;
@@ -2882,3 +2880,4 @@ function applyTranslations() {
     el.placeholder = t(key);
   });
 }
+
