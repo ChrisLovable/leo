@@ -233,7 +233,9 @@ let speechRecognition = null;
 let speechSessionStartText = "";
 let speechSessionBuffer = "";
 const isDesktop = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
+let useBrowserSpeechFallback = isDesktop
+  ? localStorage.getItem("useBrowserSpeechFallback") === "1"
+  : localStorage.getItem("useBrowserSpeechFallback") !== "0";
 debug(`isDesktop=${isDesktop} useBrowserSpeechFallback=${useBrowserSpeechFallback}`);
 let recordingStartedAtMs = 0;
 let startPending = false;
@@ -2848,6 +2850,43 @@ function debug(message) {
   if (typeof console !== "undefined" && console.debug) {
     console.debug(`[dikta-tor] ${message}`);
   }
+  // On-screen debug overlay for mobile testing
+  try {
+    let panel = document.getElementById("__debug_panel");
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = "__debug_panel";
+      panel.style.cssText = [
+        "position:fixed",
+        "bottom:0",
+        "left:0",
+        "right:0",
+        "max-height:40vh",
+        "overflow-y:auto",
+        "background:rgba(0,0,0,0.92)",
+        "color:#0f0",
+        "font-size:11px",
+        "font-family:monospace",
+        "padding:6px",
+        "z-index:99999",
+        "pointer-events:auto",
+        "border-top:1px solid #0f0",
+      ].join(";");
+      // Tap to clear
+      panel.addEventListener("click", () => { panel.innerHTML = ""; });
+      document.body.appendChild(panel);
+    }
+    const line = document.createElement("div");
+    const now = new Date();
+    const ts = `${now.getHours()}:${String(now.getMinutes()).padStart(2,"0")}:${String(now.getSeconds()).padStart(2,"0")}`;
+    line.textContent = `[${ts}] ${message}`;
+    // Highlight errors in red
+    if (/error|fail|fallback|blocked/i.test(message)) {
+      line.style.color = "#f55";
+    }
+    panel.appendChild(line);
+    panel.scrollTop = panel.scrollHeight;
+  } catch (_e) { /* ignore */ }
 }
 
 function t(key) {
@@ -2880,4 +2919,3 @@ function applyTranslations() {
     el.placeholder = t(key);
   });
 }
-
