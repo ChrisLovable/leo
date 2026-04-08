@@ -683,10 +683,20 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   z-index: 1;
 }
 
+/* Dictation textarea + tools column (rater / TTS / focus) — tools sit outside the gold box */
+.diktafoon-editor-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+}
+
 .diktafoon-textarea-frame {
   position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
-  /* Lets % max-height on absolute float column match textarea height */
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -722,24 +732,22 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   min-height: min(14vh, 5.5rem);
   /* Let content drive height (see app.js autoGrowAll); cap so very long notes scroll inside */
   max-height: min(85vh, 48rem);
-  /* Extra right inset for compact float column (rater + TTS + focus) */
-  padding: 10px 44px 10px 10px;
+  padding: 10px;
   font-size: 18px;
   line-height: 1.45;
 }
 
-/* TTS + magnifier + rater: stacked top-right, sized to stay inside short textareas */
+/* TTS + magnifier + rater: vertical stack beside the textarea (outside the bordered box) */
 .diktafoon-textarea-float-col {
-  position: absolute;
-  top: 6px;
-  right: 4px;
+  position: relative;
+  flex: 0 0 auto;
+  align-self: flex-start;
   z-index: 12;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  max-height: calc(100% - 12px);
-  overflow: hidden;
+  padding-top: 6px;
   pointer-events: auto;
   box-sizing: border-box;
 }
