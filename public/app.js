@@ -2145,9 +2145,13 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
         if (!recording) {
           return;
         }
+        const savedBuffer = speechSessionBuffer;
+        const savedStartText = speechSessionStartText;
         speechRecognition = null;
         debug("browser speech restarting with fresh instance");
         startBrowserRecognition(activeStartButton, startAttemptId);
+        speechSessionBuffer = savedBuffer;
+        speechSessionStartText = savedStartText;
       }, restartDelayMs);
     };
   }
@@ -2171,7 +2175,9 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   debug(`browser speech started on ${activeInputId}`);
   try {
     speechRecognition.start();
-    void startVizMeterFromMic();
+    if (!vizMeterStream) {
+      void startVizMeterFromMic();
+    }
     if (!pingPlayed) {
       pingPlayed = true;
       // play the sound here
