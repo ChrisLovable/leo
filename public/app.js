@@ -1675,11 +1675,20 @@ function bindGenericButtons() {
 }
 
 function bindAiButtons() {
-  const writeTypeWhatsappBtn = document.getElementById("write-type-whatsapp");
-  const writeTypeEmailBtn = document.getElementById("write-type-email");
-  const writeTypeLetterBtn = document.getElementById("write-type-letter");
-  const makeTidyBtn = document.getElementById("make-tidy-btn");
-  const rewriteProBtn = document.getElementById("rewrite-pro-btn");
+  // Format pill selector
+  let selectedWriteFormat = "whatsapp";
+  const formatPills = Array.from(document.querySelectorAll(".format-pill"));
+  const skryfVirMyBtn = document.getElementById("skryf-vir-my-btn");
+
+  formatPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      selectedWriteFormat = pill.dataset.format || "whatsapp";
+      formatPills.forEach((p) => {
+        p.classList.toggle("active", p === pill);
+        p.setAttribute("aria-pressed", p === pill ? "true" : "false");
+      });
+    });
+  });
 
   async function runWriteForMe(type, btn) {
     const source = readInputValue("diktafoon-text").trim();
@@ -1688,17 +1697,13 @@ function bindAiButtons() {
       return;
     }
 
-    // Disable the trio while running so the UI mirrors other actions.
-    const trio = [writeTypeWhatsappBtn, writeTypeEmailBtn, writeTypeLetterBtn].filter(Boolean);
-    trio.forEach((b) => {
-      b.disabled = true;
-      b.classList.toggle("is-latched", b === btn);
-    });
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add("is-latched");
+    }
 
     setBusy(t("writingEmail"));
     try {
-      console.log("Skryf vir my click writeType:", type);
-
       const mapped = type === "whatsapp" ? "whatsapp" : type === "brief" ? "letter" : "email";
       documentRaterDiktafoonInput = source;
       documentRaterDiktafoonFormat = mapped;
@@ -1709,17 +1714,15 @@ function bindAiButtons() {
     } catch (error) {
       showToast(error.message);
     } finally {
-      trio.forEach((b) => {
-        b.disabled = false;
-        b.classList.remove("is-latched");
-      });
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove("is-latched");
+      }
       setReady();
     }
   }
 
-  writeTypeWhatsappBtn?.addEventListener("click", () => runWriteForMe("whatsapp", writeTypeWhatsappBtn));
-  writeTypeEmailBtn?.addEventListener("click", () => runWriteForMe("epos", writeTypeEmailBtn));
-  writeTypeLetterBtn?.addEventListener("click", () => runWriteForMe("brief", writeTypeLetterBtn));
+  skryfVirMyBtn?.addEventListener("click", () => runWriteForMe(selectedWriteFormat, skryfVirMyBtn));
 
   makeTidyBtn?.addEventListener("click", async () => {
     const source = readInputValue("diktafoon-text").trim();

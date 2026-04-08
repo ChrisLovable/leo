@@ -105,6 +105,26 @@
         </button>
       </div>
       <div class="write-type-section" aria-label="Skryf vir my">
+
+        <!-- Format pill selector -->
+        <div class="format-pill-row" role="group" aria-label="Kies formaat">
+          <button type="button" class="format-pill active" data-format="whatsapp" aria-pressed="true">
+            💬 WhatsApp
+          </button>
+          <button type="button" class="format-pill" data-format="epos" aria-pressed="false">
+            ✉️ E-pos
+          </button>
+          <button type="button" class="format-pill" data-format="brief" aria-pressed="false">
+            📄 Brief
+          </button>
+        </div>
+
+        <!-- Single execute button -->
+        <button type="button" class="btn action-wide" id="skryf-vir-my-btn">
+          Skryf vir my
+        </button>
+
+        <!-- Rewrite section -->
         <div class="btn-grid">
           <button type="button" class="btn" id="make-tidy-btn" data-i18n="modeMyWords">
             <span class="btn-rewrite-bubble-icon" aria-hidden="true">
@@ -128,25 +148,7 @@
             <span class="btn-label"></span>
           </button>
         </div>
-        <div class="write-type-toggle-row" role="group" aria-label="Skryf tipe">
-          <button type="button" class="btn write-type-toggle write-type-toggle--with-icon" id="write-type-email" data-write-type="epos">
-            <span class="write-type-icon" aria-hidden="true">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
-                <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5L4 8V6l8 5 8-5v2z"/>
-              </svg>
-            </span>
-            <span class="write-type-label">E-pos</span>
-          </button>
-          <button type="button" class="btn write-type-toggle write-type-toggle--with-icon" id="write-type-letter" data-write-type="brief">
-            <span class="write-type-icon" aria-hidden="true">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
-                <path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/>
-                <path d="M8 12h8v2H8zm0 4h8v2H8zm0-8h5v2H8z"/>
-              </svg>
-            </span>
-            <span class="write-type-label">Brief</span>
-          </button>
-        </div>
+
         <div class="btn-grid answer-email-row">
           <button type="button" class="btn action-wide" data-action="open-question" data-i18n="btnQuestion">
             <span class="btn-question-mark-icon" aria-hidden="true">
@@ -305,7 +307,7 @@
     <p class="developer-credit">
       Ontwikkel deur myAIpartner<br />
       www.myAIpartner.co.za<br />
-      myaipartner.ai@gmail.com
+      <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="731e0a121a031201071d16015d121a33141e121a1f5d101c1e">[email&#160;protected]</a>
     </p>
   </div>
 
@@ -563,10 +565,4 @@
         <button type="button" class="outlook-modal-close" id="outlook-modal-close" aria-label="Close">&times;</button>
       </div>
       <p id="outlook-modal-status" class="outlook-modal-status"></p>
-      <ul id="outlook-msg-list" class="outlook-msg-list" role="listbox" aria-labelledby="outlook-modal-title"></ul>
-    </div>
-  </div>
-
-  <script type="module" src="./app.js"></script>
-</body>
-</html>
+      <ul id="outlook-msg-list" class="outlook-msg-list" role="listbox" ari
