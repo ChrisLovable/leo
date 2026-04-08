@@ -238,9 +238,6 @@ let useBrowserSpeechFallback = isDesktop
   : localStorage.getItem("useBrowserSpeechFallback") !== "0";
 debug(`isDesktop=${isDesktop} useBrowserSpeechFallback=${useBrowserSpeechFallback}`);
 let recordingStartedAtMs = 0;
-const RECORDING_LIMIT_MS = 60000;
-let countdownInterval = null;
-let recordingTimerRepositionHandler = null;
 let startPending = false;
 let startAttemptId = 0;
 /** iOS: browser STT session started via prefer-webkit path (stopRecording must treat like fallback). */
@@ -248,128 +245,6 @@ let iosBrowserSpeechSession = false;
 /** 0 = Afrikaans logo, 1 = English — drives crossfade + slide */
 let logoBlend = 0;
 let logoLastTapAt = 0;
-
-function startCountdown() {
-  if (countdownInterval) {
-    clearInterval(countdownInterval);
-    countdownInterval = null;
-  }
-  const tick = () => {
-    const elapsed = Date.now() - recordingStartedAtMs;
-    const remaining = Math.max(0, Math.ceil((RECORDING_LIMIT_MS - elapsed) / 1000));
-    updateTimerDisplay(remaining);
-    if (remaining <= 0) {
-      if (countdownInterval) {
-        clearInterval(countdownInterval);
-        countdownInterval = null;
-      }
-      stopRecording();
-    }
-  };
-  tick();
-  countdownInterval = setInterval(tick, 250);
-}
-
-function clearCountdown() {
-  if (countdownInterval) {
-    clearInterval(countdownInterval);
-    countdownInterval = null;
-  }
-  updateTimerDisplay(null);
-}
-
-function detachRecordingTimerReposition() {
-  if (!recordingTimerRepositionHandler) {
-    return;
-  }
-  window.removeEventListener("resize", recordingTimerRepositionHandler);
-  window.removeEventListener("scroll", recordingTimerRepositionHandler, true);
-  if (window.visualViewport) {
-    window.visualViewport.removeEventListener("resize", recordingTimerRepositionHandler);
-    window.visualViewport.removeEventListener("scroll", recordingTimerRepositionHandler);
-  }
-  recordingTimerRepositionHandler = null;
-}
-
-function positionRecordingTimerOverlay() {
-  const el = document.getElementById("recording-timer");
-  if (!el || el.style.display === "none") {
-    return;
-  }
-  const inputEl = document.getElementById(activeInputId);
-  if (!inputEl) {
-    return;
-  }
-  const r = inputEl.getBoundingClientRect();
-  const w = el.offsetWidth || 96;
-  const h = el.offsetHeight || 96;
-  const gap = 10;
-  let left = r.right + gap;
-  let top = r.top + (r.height - h) / 2;
-  if (left + w > window.innerWidth - 10) {
-    left = r.left - w - gap;
-  }
-  left = Math.max(10, Math.min(left, window.innerWidth - w - 10));
-  top = Math.max(10, Math.min(top, window.innerHeight - h - 10));
-  el.style.left = `${Math.round(left)}px`;
-  el.style.top = `${Math.round(top)}px`;
-}
-
-function attachRecordingTimerReposition() {
-  if (recordingTimerRepositionHandler) {
-    return;
-  }
-  recordingTimerRepositionHandler = () => positionRecordingTimerOverlay();
-  window.addEventListener("resize", recordingTimerRepositionHandler);
-  window.addEventListener("scroll", recordingTimerRepositionHandler, true);
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", recordingTimerRepositionHandler);
-    window.visualViewport.addEventListener("scroll", recordingTimerRepositionHandler);
-  }
-}
-
-function updateTimerDisplay(seconds) {
-  const el = document.getElementById("recording-timer");
-  if (!el) return;
-  if (seconds === null) {
-    detachRecordingTimerReposition();
-    el.style.display = "none";
-    el.style.left = "";
-    el.style.top = "";
-    el.classList.remove("phase-green", "phase-yellow", "phase-red");
-    if (el.parentElement && el.parentElement !== document.body) {
-      document.body.appendChild(el);
-    }
-    return;
-  }
-  if (el.parentElement !== document.body) {
-    document.body.appendChild(el);
-  }
-  el.style.display = "flex";
-  attachRecordingTimerReposition();
-  const remain = Math.max(0, Math.min(60, seconds)) / 60;
-  const progressRing = el.querySelector(".countdown-timer-progress-ring");
-  if (progressRing) {
-    const dashLen = remain * 100;
-    progressRing.style.strokeDasharray = `${dashLen} 100`;
-  }
-  const textEl = el.querySelector(".recording-timer-text");
-  if (textEl) {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    textEl.textContent = m > 0 ? `${m}:${String(s).padStart(2, "0")}` : `${seconds}s`;
-  }
-  el.classList.remove("phase-green", "phase-yellow", "phase-red");
-  /* Ring colour by remaining: green >45s, amber 6–45s, red ≤5s (zones on dial: 0–45 / 45–55 / 55–60 of 60s) */
-  if (seconds > 45) {
-    el.classList.add("phase-green");
-  } else if (seconds > 5) {
-    el.classList.add("phase-yellow");
-  } else {
-    el.classList.add("phase-red");
-  }
-  requestAnimationFrame(() => positionRecordingTimerOverlay());
-}
 
 function trRater(key) {
   const pack = MESSAGES[language];
@@ -2136,7 +2011,6 @@ async function startRecording(startBtn) {
   recordingStartedAtMs = Date.now();
   stopVisualizer();
   startVisualizer(mediaStream);
-  startCountdown();
   activeStartButton = startBtn || null;
   setRecorderButtonState(true);
   setBusy(t("listening"));
@@ -2151,7 +2025,6 @@ async function startRecording(startBtn) {
 function stopRecording() {
   pingPlayed = false;
   stopVisualizer();
-  clearCountdown();
   if (startPending) {
     startAttemptId += 1;
     startPending = false;
@@ -2251,7 +2124,6 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
       }
       recording = false;
       iosBrowserSpeechSession = false;
-      clearCountdown();
       setRecorderButtonState(false);
       setReady();
     };
@@ -2291,7 +2163,6 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   speechSessionBuffer = "";
   recording = true;
   recordingStartedAtMs = Date.now();
-  startCountdown();
   startPending = false;
   setRecorderButtonState(true);
   setBusy(t("listening"));
@@ -2309,7 +2180,6 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
     debug(`browser speech start failed: ${error?.message || "unknown error"}`);
     showToast(t("fallbackUnsupported"));
     recording = false;
-    clearCountdown();
     startPending = false;
     stopVisualizer();
     setRecorderButtonState(false);
