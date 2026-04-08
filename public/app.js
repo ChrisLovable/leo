@@ -129,6 +129,9 @@ const MESSAGES = {
     feedbackSelectPrompt: "Kies asseblief minstens een opsie",
     appInstalled: "Applikasie is geinstaller. 'n Ikoon sal nou deel wees van jou tuis-skerm",
     installUnavailable: "Installeer tans nie beskikbaar nie",
+    installHowToIos: "Op iPhone: tik Deel in Safari en kies 'Add to Home Screen'.",
+    installHowToAndroid:
+      "Op Android: maak Chrome menu oop en kies 'Install app' of 'Add to Home screen'.",
     fallbackEnabled: "ElevenLabs geblokkeer. Gebruik nou tydelik foon spraakherkenning.",
     fallbackRetry: "Probeer weer: fallback is nou aan.",
     fallbackActive: "Fallback is aktief: gebruik foon spraakherkenning.",
@@ -185,6 +188,9 @@ const MESSAGES = {
     outlookEmpty: "No messages",
     outlookDisconnected: "Outlook disconnected",
     outlookPopupBlocked: "Pop-up blocked — allow pop-ups to sign in to Outlook",
+    installHowToIos: "On iPhone: tap Share in Safari and choose 'Add to Home Screen'.",
+    installHowToAndroid:
+      "On Android: open the Chrome menu and choose 'Install app' or 'Add to Home screen'.",
   },
 };
 
@@ -1489,34 +1495,21 @@ function setupInstallFlow() {
     return;
   }
 
-  installBtn.classList.add("hidden");
+  installBtn.classList.remove("hidden");
   if (isStandaloneMode()) {
+    installBtn.classList.add("hidden");
     return;
   }
-
-  const INSTALL_BANNER_KEY = "installBannerDismissed";
-  let showInstallTimer = null;
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredInstallPrompt = event;
-    if (sessionStorage.getItem(INSTALL_BANNER_KEY) === "1") {
-      return;
-    }
-    clearTimeout(showInstallTimer);
-    /* Defer so it does not pop over the language control on load; beforeinstallprompt can fire twice. */
-    showInstallTimer = setTimeout(() => {
-      if (sessionStorage.getItem(INSTALL_BANNER_KEY) === "1") {
-        return;
-      }
-      installBtn.classList.remove("hidden");
-    }, 12000);
+    installBtn.classList.remove("hidden");
   });
 
   window.addEventListener("appinstalled", () => {
     deferredInstallPrompt = null;
     installBtn.classList.add("hidden");
-    sessionStorage.removeItem(INSTALL_BANNER_KEY);
     window.setTimeout(() => {
       showToast(t("appInstalled"), 3000);
     }, 3000);
@@ -1524,22 +1517,19 @@ function setupInstallFlow() {
 
   installBtn.addEventListener("click", async () => {
     if (!deferredInstallPrompt) {
-      sessionStorage.setItem(INSTALL_BANNER_KEY, "1");
-      installBtn.classList.add("hidden");
       showToast(t("installUnavailable"));
+      const isiPhone = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      window.setTimeout(() => {
+        window.alert(isiPhone ? t("installHowToIos") : t("installHowToAndroid"));
+      }, 100);
       return;
     }
 
     try {
       deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
-      sessionStorage.setItem(INSTALL_BANNER_KEY, "1");
-      if (choice?.outcome === "accepted") {
-        sessionStorage.removeItem(INSTALL_BANNER_KEY);
-      }
+      await deferredInstallPrompt.userChoice;
     } finally {
       deferredInstallPrompt = null;
-      installBtn.classList.add("hidden");
     }
   });
 }
@@ -2277,22 +2267,14 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
       }
       // Browsers often end recognition after a quiet stretch even with continuous=true.
       // Keep dictating until the user presses Stop.
-      const restartDelayMs = 80;
+      const restartDelayMs = 250;
       setTimeout(() => {
-        if (!recording || !speechRecognition) {
+        if (!recording) {
           return;
         }
-        try {
-          speechRecognition.start();
-          debug("browser speech restarted after pause");
-        } catch (error) {
-          debug(`browser speech restart failed: ${error?.message || "unknown error"}`);
-          recording = false;
-          iosBrowserSpeechSession = false;
-          clearCountdown();
-          setRecorderButtonState(false);
-          setReady();
-        }
+        speechRecognition = null;
+        debug("browser speech restarting with fresh instance");
+        startBrowserRecognition(activeStartButton, startAttemptId);
       }, restartDelayMs);
     };
   }
@@ -2668,6 +2650,18 @@ async function appendTranscription(blob) {
   } catch (error) {
     debug(`transcribe failed: ${error?.message || "unknown error"}`);
     const rawMessage = String(error?.message || "").toLowerCase();
+    const missingBackend =
+      rawMessage.includes("http 404") ||
+      rawMessage.includes("http 502") ||
+      rawMessage.includes("http 503") ||
+      rawMessage.includes("failed to fetch");
+    if (missingBackend) {
+      showToast(
+        "Opname werk, maar transkripsie-backend is nie gekoppel op hierdie deploy nie. Koppel /api aan jou backend.",
+        5200,
+      );
+      return;
+    }
     if (!useBrowserSpeechFallback) {
       useBrowserSpeechFallback = true;
       localStorage.setItem("useBrowserSpeechFallback", "1");
