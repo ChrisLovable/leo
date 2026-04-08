@@ -2124,6 +2124,8 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
       }
       recording = false;
       iosBrowserSpeechSession = false;
+      speechRecognition = null;
+      clearCountdown();
       setRecorderButtonState(false);
       setReady();
     };
@@ -2152,7 +2154,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   }
 
   // Dictation input is Afrikaans-only.
-  speechRecognition.lang = "af";
+  speechRecognition.lang = language === "en" ? "en-ZA" : "af-ZA";
   debug(`browser speech lang=${speechRecognition.lang}`);
   if (attemptId && attemptId !== startAttemptId) {
     return false;
