@@ -2125,7 +2125,6 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
       recording = false;
       iosBrowserSpeechSession = false;
       speechRecognition = null;
-      clearCountdown();
       setRecorderButtonState(false);
       setReady();
     };
@@ -2154,7 +2153,7 @@ function startBrowserRecognition(startBtn, attemptId = 0) {
   }
 
   // Dictation input is Afrikaans-only.
-  speechRecognition.lang = language === "en" ? "en-ZA" : "af-ZA";
+  speechRecognition.lang = language === "en" ? "en-US" : "af-ZA";
   debug(`browser speech lang=${speechRecognition.lang}`);
   if (attemptId && attemptId !== startAttemptId) {
     return false;
@@ -2522,18 +2521,6 @@ async function appendTranscription(blob) {
   } catch (error) {
     debug(`transcribe failed: ${error?.message || "unknown error"}`);
     const rawMessage = String(error?.message || "").toLowerCase();
-    const missingBackend =
-      rawMessage.includes("http 404") ||
-      rawMessage.includes("http 502") ||
-      rawMessage.includes("http 503") ||
-      rawMessage.includes("failed to fetch");
-    if (missingBackend) {
-      showToast(
-        "Opname werk, maar transkripsie-backend is nie gekoppel op hierdie deploy nie. Koppel /api aan jou backend.",
-        5200,
-      );
-      return;
-    }
     if (!useBrowserSpeechFallback) {
       useBrowserSpeechFallback = true;
       localStorage.setItem("useBrowserSpeechFallback", "1");
