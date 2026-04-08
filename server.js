@@ -101,9 +101,11 @@ function outlookPopupOAuthErrorHtml(parentOrigin, errorMessage) {
 
 const app = express();
 const port = process.env.PORT || 3000;
-const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4.1-mini";
-/* Try smallest/cheapest model first to ease rate limits; then env model, then fallback. */
-const OPENAI_MODEL_FALLBACKS = Array.from(new Set(["gpt-4.1-mini", OPENAI_MODEL, "gpt-4o-mini"].filter(Boolean)));
+const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4.1";
+/* Prefer higher-quality reasoning first; fall back to smaller models only if needed. */
+const OPENAI_MODEL_FALLBACKS = Array.from(
+  new Set([OPENAI_MODEL, "gpt-4.1", "gpt-4o", "gpt-4.1-mini", "gpt-4o-mini"].filter(Boolean)),
+);
 /** Minimum quiet time after each OpenAI call finishes before the next one starts (serial queue). */
 const OPENAI_MIN_GAP_MS = Math.max(0, Number(process.env.OPENAI_MIN_GAP_MS || 500));
 /** Max wait for a single 429/503 backoff (ms); Retry-After can use up to this cap. */
@@ -665,11 +667,29 @@ app.post("/api/transcribe", async (req, res) => {
         mimeType,
       }),
     );
-    return res.json({ text });
+    return res.json({ text: sanitizeTranscriptionText(text) });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Transcription failed." });
   }
 });
+
+function sanitizeTranscriptionText(input) {
+  let text = String(input || "");
+  // Remove bracketed non-speech annotations like "(pause 5 sec)" / "(paus ... 5 sek)".
+  text = text.replace(/[\(\[\{]([^\)\]\}]*)[\)\]\}]/g, (full, inner) => {
+    const i = String(inner || "");
+    if (/\b(pause|paus|stilte|silence|sek|sekonde|sekondes|sec|second|seconds)\b/i.test(i)) {
+      return " ";
+    }
+    return full;
+  });
+  // Remove inline pause phrases that may come through without brackets.
+  text = text.replace(
+    /\b(?:pause|paus|stilte|silence)\b(?:[\s:,\-]*(?:van|vir|for|of|about|ongeveer|seke|sek|sekonde|sekondes|sec|second|seconds|\d+)){0,8}/gi,
+    " ",
+  );
+  return text.replace(/\s+/g, " ").trim();
+}
 
 /** Google does not ship en-ZA Neural2 voices; env often wrongly sets en-ZA-Neural2-A. */
 function resolveGoogleTtsVoiceName(languageCode) {
@@ -891,17 +911,19 @@ async function openAiWhatsappFromNotes(text, language, routeKeyForStats) {
 app.post("/api/ai/email", async (req, res) => {
   try {
     const { text, language = "af", type = "email" } = req.body || {};
+    const normalizedLanguage = normalizeAppLanguage(language);
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
     let responseText;
     if (type === "whatsapp") {
-      responseText = await openAiWhatsappFromNotes(text, language, "ai_email");
+      responseText = await openAiWhatsappFromNotes(text, normalizedLanguage, "ai_email");
     } else {
-      const systemPrompt = getEmailSystemPrompt(language, type);
+      const systemPrompt = getEmailSystemPrompt(normalizedLanguage, type);
       const userPrompt = `Raw notes/input:\n${text}`;
       responseText = await runOpenAi(systemPrompt, userPrompt, "ai_email");
     }
+    responseText = await enforceOutputLanguage(responseText, normalizedLanguage, "ai_email");
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Email generation failed." });
@@ -912,10 +934,11 @@ app.post("/api/ai/email", async (req, res) => {
 app.post("/api/whatsapp", async (req, res) => {
   try {
     const { text, language = "af" } = req.body || {};
+    const normalizedLanguage = normalizeAppLanguage(language);
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
-    const responseText = await openAiWhatsappFromNotes(text, language, "ai_whatsapp");
+    const responseText = await openAiWhatsappFromNotes(text, normalizedLanguage, "ai_whatsapp");
     return res.json({ text: responseText, result: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "WhatsApp generation failed." });
@@ -925,11 +948,18 @@ app.post("/api/whatsapp", async (req, res) => {
 app.post("/api/ai/answer", async (req, res) => {
   try {
     const { contextText, questionText, language = "af" } = req.body || {};
-    if (!contextText || !questionText) {
-      return res.status(400).json({ error: "Missing context or question." });
+    const normalizedLanguage = normalizeAppLanguage(language);
+    const context = String(contextText || "").trim();
+    const question = String(questionText || "").trim();
+    if (!question) {
+      return res.status(400).json({ error: "Missing question." });
     }
-    const systemPrompt = getAnswerSystemPrompt(language);
-    const userPrompt = `Context:\n<<<CONTEXT>>>\n${contextText}\n<<<END_CONTEXT>>>\n\nQuestion:\n<<<QUESTION>>>\n${questionText}\n<<<END_QUESTION>>>`;
+    const systemPrompt = context
+      ? getAnswerSystemPrompt(normalizedLanguage)
+      : getDirectQuestionSystemPrompt(normalizedLanguage);
+    const userPrompt = context
+      ? `Context:\n<<<CONTEXT>>>\n${context}\n<<<END_CONTEXT>>>\n\nQuestion:\n<<<QUESTION>>>\n${question}\n<<<END_QUESTION>>>`
+      : `Question:\n<<<QUESTION>>>\n${question}\n<<<END_QUESTION>>>`;
     const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_answer");
     return res.json({ text: responseText });
   } catch (error) {
@@ -940,10 +970,11 @@ app.post("/api/ai/answer", async (req, res) => {
 app.post("/api/ai/refine", async (req, res) => {
   try {
     const { answerText, language = "af" } = req.body || {};
+    const normalizedLanguage = normalizeAppLanguage(language);
     if (!answerText) {
       return res.status(400).json({ error: "Missing answer text." });
     }
-    const systemPrompt = getRefineSystemPrompt(language);
+    const systemPrompt = getRefineSystemPrompt(normalizedLanguage);
     const userPrompt = `Text to refine:\n${answerText}`;
     const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_refine");
     return res.json({ text: responseText });
@@ -955,10 +986,11 @@ app.post("/api/ai/refine", async (req, res) => {
 app.post("/api/ai/rewrite-my-words", async (req, res) => {
   try {
     const { text, language = "af" } = req.body || {};
+    const normalizedLanguage = normalizeAppLanguage(language);
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
-    const systemPrompt = getRewriteMyWordsPrompt(language);
+    const systemPrompt = getRewriteMyWordsPrompt(normalizedLanguage);
     const userPrompt = `Received text:\n${text}`;
     const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_rewrite_my_words");
     return res.json({ text: responseText });
@@ -974,10 +1006,11 @@ app.post("/api/ai/rewrite-my-words", async (req, res) => {
 app.post("/api/ai/rewrite-best-choice", async (req, res) => {
   try {
     const { text, language = "af" } = req.body || {};
+    const normalizedLanguage = normalizeAppLanguage(language);
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
-    const systemPrompt = getRewriteBestChoicePrompt(language);
+    const systemPrompt = getRewriteBestChoicePrompt(normalizedLanguage);
     const userPrompt = `Received text:\n${text}`;
     const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_rewrite_best_choice");
     return res.json({ text: responseText });
@@ -1257,6 +1290,44 @@ function getResponseLanguageInstruction(language) {
   return "Respond only in English. Do not switch languages unless required for fixed names/brands.";
 }
 
+function normalizeAppLanguage(language) {
+  const raw = String(language ?? "af").trim().toLowerCase();
+  if (raw === "en" || raw === "english") return "en";
+  if (raw === "af" || raw === "afrikaans" || raw === "afr") return "af";
+  return "af";
+}
+
+function looksMostlyEnglish(text) {
+  const s = String(text || "").toLowerCase();
+  if (!s.trim()) return false;
+  const enHits = (s.match(/\b(the|and|for|with|from|subject|dear|regards|hello|please|confirm|meeting|interest|offer)\b/g) || []).length;
+  const afHits = (s.match(/\b(die|en|vir|met|van|onderwerp|beste|groete|asseblief|bevestig|vergadering|aanbod|belangstel)\b/g) || []).length;
+  return enHits >= 3 && enHits > afHits + 1;
+}
+
+async function enforceOutputLanguage(text, language, routeKeyForStats = null) {
+  const out = String(text || "").trim();
+  if (!out) return out;
+  const lang = normalizeAppLanguage(language);
+  if (lang !== "af") return out;
+  if (!looksMostlyEnglish(out)) return out;
+
+  const systemPrompt = [
+    "You are a strict language conversion assistant.",
+    "Rewrite the provided text into natural Afrikaans.",
+    "Preserve intent, facts, structure, names, dates and numeric values.",
+    "Do not add new content.",
+    "Return only the converted final text.",
+  ].join(" ");
+  const userPrompt = `Convert this text to Afrikaans exactly, preserving format:\n\n${out}`;
+  try {
+    const rewritten = await runOpenAi(systemPrompt, userPrompt, routeKeyForStats);
+    return String(rewritten || "").trim() || out;
+  } catch {
+    return out;
+  }
+}
+
 function getEmailSystemPrompt(language, type = "email") {
   const languageRule = getResponseLanguageInstruction(language);
   const normalizedType = type === "whatsapp" || type === "letter" || type === "email" ? type : "email";
@@ -1432,6 +1503,27 @@ function getAnswerSystemPrompt(language) {
     "Do not add 'From:', 'To:' or 'Date:' headers — write only the email body.",
     "Do not add a subject line for replies — start directly with the salutation.",
     "No markdown, no code fences, no wrapping quotes around the full response.",
+  ].join(" ");
+}
+
+function getDirectQuestionSystemPrompt(language) {
+  if (language === "af") {
+    return [
+      "Jy is 'n intelligente assistent wat vrae direk en akkuraat beantwoord.",
+      "Antwoord slegs in Afrikaans.",
+      "Geen e-pos formaat, geen aanhef/afsluiting, geen 'Onderwerp:' of soortgelyke koppe.",
+      "Gee 'n duidelike, kort antwoord eerste. Voeg daarna net nodige verduideliking by.",
+      "As die vraag onduidelik is, vra een kort opvolgvraag in Afrikaans.",
+      "Geen markdown-kodeblokke of ekstra geraas nie.",
+    ].join(" ");
+  }
+  return [
+    "You are an intelligent assistant that answers questions directly and accurately.",
+    "Answer only in English.",
+    "No email format, no salutation/closing, no 'Subject:' or similar headers.",
+    "Give a clear, concise answer first, then brief necessary explanation.",
+    "If the question is unclear, ask one short follow-up question in English.",
+    "No markdown code fences or extra noise.",
   ].join(" ");
 }
 

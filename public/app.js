@@ -63,14 +63,14 @@ const MESSAGES = {
     tabDictation: "Diktafoon",
     tabEmail: "Skryf 'n epos",
     tabAnswer: "Antwoord email",
-    btnQuestion: "Vra my",
+    btnQuestion: "Antwoord my vraag",
     backToDictation: "Terug na Diktafoon",
     btnStart: "Praat met my...",
     btnStartListening: "..... ek luister",
     btnStop: "Moeg gepraat",
     btnClear: "Vee teks uit",
     btnCopy: "Kopieer teks",
-    modeMyWords: "Slim vertaal",
+    modeMyWords: "Direkte woorde",
     modeBestChoice: "Slim herskryf",
     btnWriteEmail: "Vra Dikta-Tor om epos te skryf.",
     btnCopyEmail: "Kopieer epos",
@@ -1760,17 +1760,6 @@ function bindGenericButtons() {
         await pasteTo(target);
         return;
       }
-      if (action === "diktafoon-tts") {
-        void playDiktafoonTtsOnce();
-        return;
-      }
-      if (action === "focus-input" && target) {
-        const el = document.getElementById(target);
-        if (el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT")) {
-          el.focus({ preventScroll: false });
-        }
-        return;
-      }
       if (action === "whatsapp") {
         await sendToWhatsapp(target);
         return;
@@ -1785,6 +1774,26 @@ function bindGenericButtons() {
       }
       if (action === "open-answer") {
         switchPanel("antwoord");
+        return;
+      }
+      if (action === "open-question") {
+        const questionText = readInputValue("diktafoon-text").trim();
+        if (!questionText) {
+          showToast(t("addTextFirst"));
+          return;
+        }
+        setBusy(t("buildingAnswer"));
+        try {
+          const answer = await getAnswerFromText("", questionText, language);
+          documentRaterDiktafoonInput = answer;
+          documentRaterDiktafoonFormat = "answer_direct";
+          setInputValue("diktafoon-text", answer);
+          showToast(t("answerReady"));
+        } catch (error) {
+          showToast(error.message);
+        } finally {
+          setReady();
+        }
         return;
       }
       if (action === "open-diktafoon") {

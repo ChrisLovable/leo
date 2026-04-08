@@ -482,27 +482,6 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   color: transparent;
 }
 
-.phase-note {
-  display: block !important;
-  clear: both;
-  width: 100%;
-  margin: 2px 6px 14px;
-  color: #ffffff;
-  font-size: 0.82rem;
-  line-height: 1.4;
-  text-align: center;
-}
-
-.phase-version {
-  display: block !important;
-  width: 100%;
-  margin: 4px 6px 0;
-  color: #ffffff;
-  font-size: 0.82rem;
-  line-height: 1.2;
-  text-align: center;
-}
-
 .lang-toggle {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -683,19 +662,8 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   z-index: 1;
 }
 
-/* Dictation textarea + tools column (rater / TTS / focus) — tools sit outside the gold box */
-.diktafoon-editor-row {
-  display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 10px;
-  width: 100%;
-}
-
 .diktafoon-textarea-frame {
   position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -735,105 +703,6 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   padding: 10px;
   font-size: 18px;
   line-height: 1.45;
-}
-
-/* TTS + magnifier + rater: vertical stack beside the textarea (outside the bordered box) */
-.diktafoon-textarea-float-col {
-  position: relative;
-  flex: 0 0 auto;
-  align-self: flex-start;
-  z-index: 12;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding-top: 6px;
-  pointer-events: auto;
-  box-sizing: border-box;
-}
-
-/* Plain asset icons — same visual language as .textbox-action-icon row (no green pill / border). */
-.diktafoon-tts-float {
-  position: relative;
-  top: auto;
-  right: auto;
-  z-index: 1;
-  width: auto;
-  height: auto;
-  padding: 0;
-  margin: 0;
-  border: none;
-  border-radius: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: rgba(255, 255, 255, 0.92);
-  background: transparent;
-  box-shadow: none;
-  line-height: 0;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-  transition: transform 0.08s ease, opacity 0.15s ease;
-}
-
-.diktafoon-tts-float .textbox-action-label {
-  display: none;
-}
-
-.diktafoon-tts-float-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.diktafoon-tts-float-icon .diktafoon-float-svg {
-  width: 24px;
-  height: 24px;
-  display: block;
-  flex: 0 0 24px;
-}
-
-.diktafoon-tts-float:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.diktafoon-tts-float:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-
-.diktafoon-magnifier-float {
-  position: relative;
-  margin: 0;
-  padding: 0;
-  border: none;
-  color: rgba(255, 255, 255, 0.92);
-  background: transparent;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 0;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-
-.diktafoon-magnifier-float:active {
-  transform: scale(0.96);
-}
-
-.diktafoon-magnifier-float-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.diktafoon-magnifier-float-icon .diktafoon-float-svg {
-  width: 24px;
-  height: 24px;
-  display: block;
-  flex: 0 0 24px;
 }
 
 /* Document rater — gold 🔍 (compact to match float column) */
@@ -1227,7 +1096,7 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   box-shadow: none;
   width: 100%;
   box-sizing: border-box;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .textbox-action-item {
@@ -1251,6 +1120,7 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   white-space: nowrap;
   border-radius: 12px;
   transition: background 0.15s ease, transform 0.08s ease;
+  overflow: hidden;
 }
 
 .textbox-action-label {
@@ -1284,6 +1154,8 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
 .textbox-action-icon {
   width: 56px;
   height: 56px;
+  max-width: 56px;
+  max-height: 56px;
   display: block;
   object-fit: contain;
   image-rendering: auto;
@@ -1558,9 +1430,49 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   max-width: min(100%, 420px);
 }
 
+.info-icon-help-img--demo-btn {
+  height: 72px;
+  max-width: min(100%, 260px);
+}
+
 .info-icon-help-img--tall {
   height: 208px;
   max-width: min(100%, 520px);
+}
+
+.info-icon-help-demo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 210px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid #4ba15a;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0) 32%),
+    linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
+  color: #f3fff6;
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.2;
+  text-align: center;
+  box-shadow: inset 0 -6px 0 rgba(6, 51, 14, 0.55);
+}
+
+.info-icon-help-letter-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid #d4af37;
+  background: transparent;
+  color: #e9fff3;
+  font-size: 1.55rem;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .info-modal-close {
