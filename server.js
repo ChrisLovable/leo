@@ -850,17 +850,20 @@ function preprocessWhatsappInput(text) {
   // 4. Extract named recipient from meta-instruction
   let recipient = null;
   const recipientMatch = t.match(
-    /^(?:sê\s+vir|stuur\s+vir|vertel\s+vir|los\s+['']n\s+boodskap\s+vir|laat\s+weet)\s+([A-ZÁÉÍÓÚ]\w+|ma|pa|almal)\b/i
+    /^(?:stuur\s+(?:asseblief\s+)?vir|sê\s+(?:asseblief\s+)?vir|vertel\s+vir|los\s+['']n\s+boodskap\s+vir|laat\s+weet)\s+([A-ZÁÉÍÓÚ]\w+|ma|pa|almal)\b/i
   );
   if (recipientMatch) {
     recipient = recipientMatch[1];
   }
 
   // 5. Strip meta-instruction prefixes
+  // Also strip "om [pronoun] te laat weet dat" bridge phrases
   t = t.replace(
-    /^(?:sê\s+vir\s+\w+|stuur\s+vir\s+\w+\s+['']n\s+\w+|stuur\s+['']n\s+(?:vinnige\s+)?(?:boodskap|berig|WhatsApp)|skryf\s+['']n\s+boodskap\s+en\s+sê|los\s+['']n\s+boodskap\s+vir\s+\w+|laat\s+weet\s+\w+|laat\s+\w+\s+weet|vertel\s+(?:vir\s+)?\w+|sê\s+net|sê\s+vir\s+\w+)\s*/i,
+    /^(?:stuur\s+(?:asseblief\s+)?vir\s+\w+\s+['']n\s+[\w-]+(?:\s+boodskap)?|sê\s+(?:asseblief\s+)?vir\s+\w+|stuur\s+['']n\s+(?:vinnige\s+)?(?:boodskap|berig|WhatsApp[\w-]*)|skryf\s+['']n\s+boodskap\s+en\s+sê|los\s+['']n\s+boodskap\s+vir\s+\w+|laat\s+weet\s+\w+|laat\s+\w+\s+weet|vertel\s+(?:vir\s+)?\w+|sê\s+net|sê\s+vir\s+\w+)\s*/i,
     ''
   );
+  // Strip bridge phrase: "om hom/haar/jou te laat weet dat/om" at start of remaining text
+  t = t.replace(/^om\s+(?:hom|haar|jou|hulle|hul)\s+te\s+laat\s+weet\s+(?:dat\s+|om\s+)?/i, '');
 
   // 6. Convert hy/sy/hom/haar → jy/jou
   t = t
@@ -1376,6 +1379,10 @@ function getEmailSystemPrompt(language, type = "email") {
       "- 'sê vir haar sy moet verslag voor twaalf instuur' → 'Die verslag moet voor 12:00 ingestuur word.'",
       "- 'stuur vir hom WhatsApp hy moet kinders haal' → 'Onthou die kinders haal.'",
       "- 'vertel hom ek het dokumente gestuur' → 'Ek het die dokumente gestuur.'",
+      "- 'stuur asseblief vir Chris n WhatsApp om hom te laat weet dat ek hom later gaan bel'",
+      "   → 'Chris,\\nEk sal jou later bel.'",
+      "- 'stuur vir Maria n boodskap om haar te laat weet die vergadering is verskuif'",
+      "   → 'Maria,\\nDie vergadering is verskuif.'",
       "- 'sê vir almal die kantoor is toe' → 'Almal, die kantoor is môre toe.'",
       "- 'sê vir die span vergadering verskuif' → 'Die vergadering is verskuif.'",
       "",
