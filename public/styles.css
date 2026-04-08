@@ -1431,8 +1431,12 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
 }
 
 .info-icon-help-img--demo-btn {
-  height: 72px;
-  max-width: min(100%, 260px);
+  width: 210px;
+  height: 64px;
+  max-width: 210px;
+  object-fit: fill;
+  object-position: center;
+  border-radius: 12px;
 }
 
 .info-icon-help-img--tall {
