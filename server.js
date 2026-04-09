@@ -8,6 +8,7 @@
 require("dotenv").config();
 const express = require("express");
 const helmet = require("helmet");
+const compression = require("compression");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
 const crypto = require("crypto");
@@ -102,6 +103,25 @@ function outlookPopupOAuthErrorHtml(parentOrigin, errorMessage) {
 }
 
 const app = express();
+app.set("trust proxy", 1); // Render sits behind a proxy — required for accurate IP-based rate limiting
+
+// Crash safety — prevent a single unhandled error from killing the process
+process.on("uncaughtException", (err) => {
+  console.error("[dikta-tor] uncaughtException:", err?.message || err);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("[dikta-tor] unhandledRejection:", reason?.message || reason);
+});
+
+// Graceful shutdown — finish in-flight requests before Render kills the process
+process.on("SIGTERM", () => {
+  console.log("[dikta-tor] SIGTERM received — shutting down gracefully");
+  server.close(() => {
+    console.log("[dikta-tor] Server closed");
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10000); // force exit after 10s
+});
 const port = process.env.PORT || 3000;
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4.1";
 /* Prefer higher-quality reasoning first; fall back to smaller models only if needed. */
@@ -217,6 +237,7 @@ async function logAiUsageToSupabase(routeKey, deltas) {
 }
 
 app.use(helmet());
+app.use(compression());
 
 app.use((req, _res, next) => {
   usageStats.totalHttpRequests += 1;
@@ -243,6 +264,8 @@ app.use((req, _res, next) => {
   const ip = forwardedIp || req.ip || "unknown";
   const ua = String(req.headers["user-agent"] || "unknown");
   usageStats.uniqueVisitors.add(`${ip}|${ua.slice(0, 120)}`);
+  // Cap at 50k entries — beyond this the estimate is still meaningful but we avoid unbounded memory growth
+  if (usageStats.uniqueVisitors.size > 50000) usageStats.uniqueVisitors.clear();
 
   const routeKey = mapPathToRouteKey(req.path);
   if (routeKey) {
@@ -824,14 +847,22 @@ async function googleTTS(text, languageCode = "af-ZA") {
   };
 
   try {
-    const response = await fetch(
-      `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(key)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-    );
+    const ttsController = new AbortController();
+    const ttsTimeout = setTimeout(() => ttsController.abort(), 15000);
+    let response;
+    try {
+      response = await fetch(
+        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: ttsController.signal,
+        },
+      );
+    } finally {
+      clearTimeout(ttsTimeout);
+    }
     const raw = await response.text();
     if (!response.ok) {
       console.error("Google TTS API error:", response.status, raw);
@@ -848,6 +879,7 @@ async function googleTTS(text, languageCode = "af-ZA") {
     }
     return data.audioContent;
   } catch (err) {
+    if (err.name === "AbortError") throw new Error("Google TTS: timed out after 15s");
     console.error("TTS error:", err.message);
     throw err;
   }
@@ -1339,7 +1371,7 @@ app.get(/.*/, (_req, res) => {
 });
 
 const host = process.env.HOST || "0.0.0.0";
-app.listen(port, host, () => {
+const server = app.listen(port, host, () => {
   console.log(`Server listening on http://${host}:${port}`);
 });
 
