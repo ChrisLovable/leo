@@ -465,304 +465,6 @@ function hideRaterPanel() {
   }
 }
 
-function bindAddisioneleInstruksies() {
-  const btn = document.getElementById("addisionele-instruksies-btn");
-  if (!btn) return;
-
-  btn.addEventListener("click", () => {
-    const currentText = readInputValue("diktafoon-text").trim();
-    if (!currentText) return;
-    openInstruksiesModal(currentText);
-  });
-}
-
-function openInstruksiesModal(currentText) {
-  if (document.getElementById("__instruksies-modal")) return;
-
-  const modal = document.createElement("div");
-  modal.id = "__instruksies-modal";
-  modal.style.cssText = [
-    "position:fixed","inset:0","z-index:99997",
-    "display:flex","align-items:flex-end","justify-content:center",
-    "background:rgba(0,0,0,0.75)","padding:1rem",
-  ].join(";");
-
-  modal.innerHTML = `
-    <div style="background:#111;border:1px solid #2a2a2a;border-radius:16px;padding:1.5rem;max-width:420px;width:100%;color:#eee;font-family:sans-serif;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
-        <strong style="font-size:1rem;color:#D4AF37;">🎙️ Addisionele instruksies</strong>
-        <button id="__instruksies-close" style="background:none;border:none;color:#888;font-size:1.5rem;cursor:pointer;line-height:1;padding:0 4px;">×</button>
-      </div>
-      <p style="margin:0 0 0.75rem;font-size:0.82rem;color:#aaa;">Sê vir Dikta-Tor hoe om die teks te verfyn. Byvoorbeeld: "Begin met Hallo Willem" of "Maak dit korter".</p>
-      <textarea id="__instruksies-text" style="width:100%;min-height:100px;background:#0a0a0a;border:1px solid #333;border-radius:8px;color:#eee;font-family:sans-serif;font-size:0.9rem;padding:10px;box-sizing:border-box;resize:none;" placeholder="Tik of dikteer jou instruksies..."></textarea>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:0.75rem;">
-        <button id="__instruksies-record" style="padding:0.65rem;background:linear-gradient(180deg,#3d8c3d 0%,#2d6a2d 55%,#1a3f1a 100%);border:1px solid #D4AF37;border-radius:10px;color:#fff;font-size:0.85rem;font-weight:600;cursor:pointer;">
-          🎙️ Dikteer
-        </button>
-        <button id="__instruksies-submit" style="padding:0.65rem;background:linear-gradient(180deg,#3d8c3d 0%,#2d6a2d 55%,#1a3f1a 100%);border:1px solid #D4AF37;border-radius:10px;color:#fff;font-size:0.85rem;font-weight:600;cursor:pointer;">
-          ✓ Verfyn
-        </button>
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(modal);
-
-  const textarea = document.getElementById("__instruksies-text");
-  textarea.focus();
-
-  const recordBtn = document.getElementById("__instruksies-record");
-  let instStream = null;
-  let instRecorder = null;
-  let instChunks = [];
-  let instRecording = false;
-  let instTranscribing = false;
-  let instModalGone = false;
-  let instSpeechRec = null;
-  /** Finals only; textarea updates only after user taps Stop (not during listening). */
-  let instSpeechBuffer = [];
-  /** Shorter than main dictation min — instructions are often one sentence. */
-  const minInstAudioBytes = 900;
-
-  function cleanupInstMicTracks() {
-    if (instStream) {
-      try {
-        instStream.getTracks().forEach((tr) => tr.stop());
-      } catch (_e) {
-        /* ignore */
-      }
-      instStream = null;
-    }
-  }
-
-  function resetRecordBtnLabel() {
-    if (recordBtn.isConnected) {
-      recordBtn.textContent = "🎙️ Dikteer";
-      recordBtn.disabled = false;
-    }
-  }
-
-  recordBtn.addEventListener("click", async () => {
-    if (instTranscribing) {
-      return;
-    }
-    if (instRecording) {
-      if (instRecorder && instRecorder.state !== "inactive") {
-        try {
-          instRecorder.stop();
-        } catch (_e) {
-          cleanupInstMicTracks();
-          instRecorder = null;
-          instRecording = false;
-          resetRecordBtnLabel();
-        }
-      } else if (instSpeechRec) {
-        try {
-          instSpeechRec.stop();
-        } catch (_e) {
-          instRecording = false;
-          resetRecordBtnLabel();
-        }
-      }
-      return;
-    }
-
-    const useMediaRecorder =
-      typeof MediaRecorder !== "undefined" && navigator.mediaDevices?.getUserMedia;
-
-    if (useMediaRecorder) {
-      try {
-        instStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mimeType = getSupportedMimeType();
-        instChunks = [];
-        instRecorder = mimeType
-          ? new MediaRecorder(instStream, { mimeType })
-          : new MediaRecorder(instStream);
-
-        instRecorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) {
-            instChunks.push(ev.data);
-          }
-        };
-
-        instRecorder.onstop = async () => {
-          const mimeCaptured = instRecorder?.mimeType || mimeType || "audio/webm";
-          const snap = instChunks.slice();
-          instChunks.length = 0;
-          cleanupInstMicTracks();
-          instRecorder = null;
-          const blob = new Blob(snap, { type: mimeCaptured });
-          instRecording = false;
-
-          if (instModalGone) {
-            resetRecordBtnLabel();
-            return;
-          }
-
-          if (blob.size < minInstAudioBytes) {
-            showToast(t("transcribeTooShort"));
-            resetRecordBtnLabel();
-            return;
-          }
-
-          instTranscribing = true;
-          recordBtn.textContent = t("transcribing");
-          recordBtn.disabled = true;
-          try {
-            const rawText = await transcribeAudio(blob);
-            const text = normalizeTranscriptionText(rawText);
-            if (isGarbageTranscription(text)) {
-              showToast(t("noSpeechFound"));
-              return;
-            }
-            if (text.trim() && textarea.isConnected) {
-              const cur = textarea.value.trim();
-              textarea.value = cur ? `${cur} ${text.trim()}` : text.trim();
-              showToast(t("textAdded"));
-            } else if (textarea.isConnected) {
-              showToast(t("noSpeechFound"));
-            }
-          } catch (err) {
-            showToast(String(err?.message || err) || "Transkripsie het misluk");
-          } finally {
-            instTranscribing = false;
-            resetRecordBtnLabel();
-          }
-        };
-
-        instRecording = true;
-        instRecorder.start(250);
-        recordBtn.textContent = "⏹ Stop";
-      } catch (_err) {
-        cleanupInstMicTracks();
-        instRecorder = null;
-        instRecording = false;
-        showToast(t("micUnavailable"));
-        resetRecordBtnLabel();
-      }
-      return;
-    }
-
-    const RC = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!RC) {
-      showToast("Spraakherkenning nie beskikbaar nie");
-      return;
-    }
-
-    instSpeechBuffer = [];
-    instSpeechRec = new RC();
-    instSpeechRec.lang = language === "en" ? "en-ZA" : "af-ZA";
-    instSpeechRec.continuous = true;
-    instSpeechRec.interimResults = false;
-    instSpeechRec.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i += 1) {
-        if (e.results[i].isFinal) {
-          const piece = (e.results[i][0]?.transcript || "").trim();
-          if (piece) {
-            instSpeechBuffer.push(piece);
-          }
-        }
-      }
-    };
-    instSpeechRec.onerror = () => {
-      instRecording = false;
-      instSpeechRec = null;
-      resetRecordBtnLabel();
-    };
-    instSpeechRec.onend = () => {
-      instRecording = false;
-      instSpeechRec = null;
-      if (instModalGone || !textarea.isConnected) {
-        instSpeechBuffer = [];
-        resetRecordBtnLabel();
-        return;
-      }
-      const joined = instSpeechBuffer.join(" ").trim();
-      instSpeechBuffer = [];
-      if (joined) {
-        const cur = textarea.value.trim();
-        textarea.value = cur ? `${cur} ${joined}` : joined;
-        showToast(t("textAdded"));
-      }
-      resetRecordBtnLabel();
-    };
-    try {
-      instSpeechRec.start();
-      instRecording = true;
-      recordBtn.textContent = "⏹ Stop";
-    } catch (_e) {
-      instSpeechRec = null;
-      instRecording = false;
-      showToast("Spraakherkenning nie beskikbaar nie");
-    }
-  });
-
-  function closeInstruksiesModal() {
-    instModalGone = true;
-    try {
-      if (instSpeechRec && instRecording) {
-        instSpeechRec.stop();
-      }
-    } catch (_e) {
-      /* ignore */
-    }
-    instSpeechRec = null;
-    try {
-      if (instRecorder && instRecorder.state !== "inactive") {
-        instRecorder.stop();
-      } else {
-        cleanupInstMicTracks();
-        instRecorder = null;
-      }
-    } catch (_e) {
-      cleanupInstMicTracks();
-      instRecorder = null;
-    }
-    instRecording = false;
-    instTranscribing = false;
-    modal.remove();
-  }
-
-  document.getElementById("__instruksies-close").addEventListener("click", closeInstruksiesModal);
-  modal.addEventListener("click", (e) => {
-    if (e.target === modal) {
-      closeInstruksiesModal();
-    }
-  });
-
-  // Submit button
-  document.getElementById("__instruksies-submit").addEventListener("click", async () => {
-    const instructions = textarea.value.trim();
-    if (!instructions) {
-      showToast("Voeg eers instruksies by");
-      return;
-    }
-    closeInstruksiesModal();
-    setBusy("Verfyn teks...");
-    try {
-      const response = await fetch("/api/ai/refine-with-instructions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentText,
-          instructions,
-          format: documentRaterDiktafoonFormat || "unknown",
-          language,
-        }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      setInputValue("diktafoon-text", data.text || "");
-      markDiktafoonAiOutputForTts();
-      showToast("Teks verfyn ✓");
-    } catch (err) {
-      showToast(err.message || "Verfyn het misluk");
-    } finally {
-      setReady();
-    }
-  });
-}
-
 function bindDocumentRater() {
   buildRaterRowsIfNeeded();
   syncDocumentRaterChrome();
@@ -810,7 +512,6 @@ function setup() {
   bindOutlookMail();
   bindGenericButtons();
   bindAiButtons();
-  bindAddisioneleInstruksies();
   bindDocumentRater();
   bindLanguageToggle();
   autoGrowAll();
@@ -1666,16 +1367,60 @@ async function probeMicPermission() {
   }
 }
 
-function setupInstallFlow() {
-  if (!installBtn) {
-    return;
+function buildInstallInstructionModal() {
+  if (document.getElementById("__install-modal")) return;
+  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  let steps = [];
+  if (isIos) {
+    steps = [
+      "1. Tik die <strong>Deel</strong>-knoppie (□↑) onderaan Safari",
+      "2. Rol af en tik <strong>\"Voeg by tuisskerm\"</strong>",
+      "3. Tik <strong>Voeg by</strong> regs bo",
+    ];
+  } else if (isAndroid) {
+    steps = [
+      "1. Tik die <strong>drie kolletjies ⋮</strong> regs bo in Chrome",
+      "2. Tik <strong>\"Voeg by tuisskerm\"</strong> of <strong>\"Installeer app\"</strong>",
+      "3. Tik <strong>Installeer</strong> om te bevestig",
+    ];
+  } else {
+    steps = [
+      "1. Klik die <strong>installeer-ikoon ⊕</strong> in die adresbalk",
+      "2. Klik <strong>\"Installeer\"</strong> om te bevestig",
+    ];
   }
+  const modal = document.createElement("div");
+  modal.id = "__install-modal";
+  modal.style.cssText = "position:fixed;inset:0;z-index:99998;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,0.75);padding:1rem;";
+  modal.innerHTML = `
+    <div style="background:#111;border:1px solid #2a2a2a;border-radius:16px;padding:1.5rem;max-width:380px;width:100%;color:#eee;font-family:sans-serif;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+        <strong style="font-size:1rem;color:#4ade80;">📲 Installeer Dikta-Tor</strong>
+        <button id="__install-modal-close" style="background:none;border:none;color:#888;font-size:1.5rem;cursor:pointer;line-height:1;padding:0 4px;">×</button>
+      </div>
+      <p style="margin:0 0 1rem;font-size:0.85rem;color:#aaa;">Voeg Dikta-Tor by jou tuisskerm — geen app-winkel nodig nie.</p>
+      <div style="font-size:0.9rem;line-height:2;">${steps.map((s) => `<div>${s}</div>`).join("")}</div>
+      <button id="__install-modal-done" style="margin-top:1.2rem;width:100%;padding:0.75rem;background:#4ade80;color:#000;border:none;border-radius:8px;font-size:0.95rem;font-weight:700;cursor:pointer;">Klaar gedoen ✓</button>
+    </div>`;
+  document.body.appendChild(modal);
+  const close = () => modal.remove();
+  document.getElementById("__install-modal-close").addEventListener("click", close);
+  document.getElementById("__install-modal-done").addEventListener("click", close);
+  modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+}
 
-  installBtn.classList.remove("hidden");
+function setupInstallFlow() {
+  if (!installBtn) return;
+
+  // Hide if already installed as PWA
   if (isStandaloneMode()) {
     installBtn.classList.add("hidden");
     return;
   }
+
+  // Start hidden — only show when we know install is possible
+  installBtn.classList.add("hidden");
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
@@ -1686,28 +1431,41 @@ function setupInstallFlow() {
   window.addEventListener("appinstalled", () => {
     deferredInstallPrompt = null;
     installBtn.classList.add("hidden");
-    window.setTimeout(() => {
-      showToast(t("appInstalled"), 3000);
-    }, 3000);
+    window.setTimeout(() => showToast(t("appInstalled"), 4000), 1000);
   });
 
   installBtn.addEventListener("click", async () => {
-    if (!deferredInstallPrompt) {
-      showToast(t("installUnavailable"));
-      const isiPhone = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-      window.setTimeout(() => {
-        window.alert(isiPhone ? t("installHowToIos") : t("installHowToAndroid"));
-      }, 100);
-      return;
-    }
-
-    try {
-      deferredInstallPrompt.prompt();
-      await deferredInstallPrompt.userChoice;
-    } finally {
-      deferredInstallPrompt = null;
+    if (deferredInstallPrompt) {
+      try {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice?.outcome === "accepted") {
+          installBtn.classList.add("hidden");
+        }
+      } finally {
+        deferredInstallPrompt = null;
+      }
+    } else {
+      buildInstallInstructionModal();
     }
   });
+
+  // First-visit nudge: pulse install button after 8s to draw attention
+  const NUDGE_KEY = "dikta_install_nudge_v1";
+  if (!sessionStorage.getItem(NUDGE_KEY)) {
+    sessionStorage.setItem(NUDGE_KEY, "1");
+    setTimeout(() => {
+      if (!isStandaloneMode() && installBtn && !installBtn.classList.contains("hidden")) {
+        if (!document.getElementById("__pulse-style")) {
+          const s = document.createElement("style");
+          s.id = "__pulse-style";
+          s.textContent = "@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}";
+          document.head.appendChild(s);
+        }
+        installBtn.style.animation = "pulse 0.8s ease-in-out 3";
+      }
+    }, 8000);
+  }
 }
 
 function isStandaloneMode() {
@@ -2843,29 +2601,7 @@ async function appendTranscription(blob) {
     showToast(t("textAdded"));
   } catch (error) {
     debug(`transcribe failed: ${error?.message || "unknown error"}`);
-    const rawMessage = String(error?.message || "").toLowerCase();
-    if (!useBrowserSpeechFallback) {
-      useBrowserSpeechFallback = true;
-      localStorage.setItem("useBrowserSpeechFallback", "1");
-      debug("switched to browser speech fallback after transcription error");
-      if (
-        rawMessage.includes("unusual") ||
-        rawMessage.includes("free tier") ||
-        rawMessage.includes("abuse")
-      ) {
-        showToast(t("fallbackEnabled"));
-      } else {
-        showToast(t("fallbackRetry"));
-      }
-      return;
-    }
-    if (
-      rawMessage.includes("unusual") ||
-      rawMessage.includes("free tier") ||
-      rawMessage.includes("abuse")
-    ) {
-      showToast(t("fallbackEnabled"));
-    }
+    // Never re-enable browser speech fallback — ElevenLabs Scribe is the only STT path.
     showToast(error.message);
   }
 }
@@ -3154,12 +2890,6 @@ function updateClearButtonStates() {
     const hasText = Boolean(readInputValue(target).trim());
     btn.classList.toggle("has-text", hasText);
   });
-  // Show addisionele instruksies button only when diktafoon-text has content
-  const addBtn = document.getElementById("addisionele-instruksies-btn");
-  if (addBtn) {
-    const hasContent = Boolean(readInputValue("diktafoon-text").trim());
-    addBtn.classList.toggle("visible", hasContent);
-  }
 }
 
 function showToast(message, durationMs = 3600) {

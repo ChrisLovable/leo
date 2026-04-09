@@ -7,6 +7,7 @@
  */
 require("dotenv").config();
 const express = require("express");
+const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
 const crypto = require("crypto");
@@ -215,6 +216,8 @@ async function logAiUsageToSupabase(routeKey, deltas) {
   }
 }
 
+app.use(helmet());
+
 app.use((req, _res, next) => {
   usageStats.totalHttpRequests += 1;
   if (req.path.startsWith("/api/")) {
@@ -249,7 +252,25 @@ app.use((req, _res, next) => {
   next();
 });
 
-// Rate limiting (express-rate-limit) removed temporarily — re-add before production hardening.
+// Rate limiting
+const rateLimitJson = (windowMs, max) => rateLimit({
+  windowMs,
+  max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({ error: "Te veel versoeke. Probeer weer oor 'n rukkie." }),
+});
+const generalApiLimiter = rateLimitJson(15 * 60 * 1000, 100);
+const transcribeLimiter = rateLimitJson(10 * 60 * 1000, 20);
+const aiLimiter         = rateLimitJson(10 * 60 * 1000, 30);
+const feedbackLimiter   = rateLimitJson(60 * 60 * 1000, 5);
+const ttsLimiter        = rateLimitJson(10 * 60 * 1000, 20);
+app.use("/api/", generalApiLimiter);
+app.use("/api/transcribe", transcribeLimiter);
+app.use("/api/ai/", aiLimiter);
+app.use("/api/feedback", feedbackLimiter);
+app.use("/api/tts", ttsLimiter);
+
 
 const publicDir = path.join(__dirname, "public");
 
@@ -288,6 +309,8 @@ app.use("/public", express.static(publicDir));
 app.use(express.static(publicDir));
 app.use(express.json({ limit: "2mb" }));
 app.use("/api/transcribe", express.raw({ type: "*/*", limit: "20mb" }));
+app.use("/api/transcribe-compare", transcribeLimiter);
+app.use("/api/transcribe-compare", express.raw({ type: "*/*", limit: "20mb" }));
 
 app.get("/api/health", (_req, res) => {
   const el = Boolean(process.env.ELEVENLABS_API_KEY);
@@ -481,7 +504,7 @@ app.post("/api/track/partner-link", (req, res) => {
 });
 
 app.get("/api/admin/stats", async (req, res) => {
-  const suppliedPassword = String(req.query.password || "");
+  const suppliedPassword = String(req.headers["x-admin-password"] || "");
   if (!suppliedPassword || suppliedPassword !== ADMIN_STATS_PASSWORD) {
     return res.status(401).json({ error: "Unauthorized" });
   }
@@ -643,7 +666,7 @@ app.post("/api/transcribe", async (req, res) => {
       return res.status(400).json({ error: "No audio body received." });
     }
 
-    if (audioBuffer.length < 1800) {
+    if (audioBuffer.length < 100) {
       return res.status(400).json({ error: "Opname te kort of te stil." });
     }
 
@@ -652,17 +675,18 @@ app.post("/api/transcribe", async (req, res) => {
     const googleLangCode = whisperLang === "en" ? "en-ZA" : "af-ZA";
     let text;
     let sttEngine;
-    if (process.env.GOOGLE_STT_API_KEY) {
-      text = await transcribeGoogleSTT(audioBuffer, mimeType, googleLangCode);
-      sttEngine = "google_stt";
-    } else if (process.env.ELEVENLABS_API_KEY) {
-      text = await transcribeElevenLabs(audioBuffer, mimeType, whisperLang);
+    if (process.env.ELEVENLABS_API_KEY) {
+      // Primary: ElevenLabs Scribe v2 — best Afrikaans accuracy
+      text = await transcribeElevenLabsV2(audioBuffer, mimeType, whisperLang);
       usageStats.elevenLabsRequests += 1;
       void logAiUsageToSupabase("transcribe", {
         elevenlabs_requests_inc: 1,
         elevenlabs_audio_bytes_inc: audioBuffer.length,
       });
-      sttEngine = "elevenlabs_scribe_stt";
+      sttEngine = "elevenlabs_scribe_v2";
+    } else if (process.env.GOOGLE_STT_API_KEY) {
+      text = await transcribeGoogleSTT(audioBuffer, mimeType, googleLangCode);
+      sttEngine = "google_stt";
     } else {
       text = await transcribeOpenAiWhisper(audioBuffer, mimeType, whisperLang);
       usageStats.openAiRequests += 1;
@@ -683,6 +707,61 @@ app.post("/api/transcribe", async (req, res) => {
   } catch (error) {
     return res.status(500).json({ error: error.message || "Transcription failed." });
   }
+});
+
+// STT comparison endpoint
+app.post("/api/transcribe-compare", async (req, res) => {
+  const audioBuffer = req.body;
+  const mimeType = req.header("content-type") || "audio/webm";
+  if (!audioBuffer || !audioBuffer.length) {
+    return res.status(400).json({ error: "No audio received." });
+  }
+  const langHint = String(req.header("x-dikta-lang") || "af").toLowerCase();
+  const googleLang = langHint === "en" ? "en-ZA" : "af-ZA";
+  const elLang = langHint === "en" ? "en" : "af";
+
+  const [googleResult, scribeResult] = await Promise.allSettled([
+    (async () => {
+      if (!process.env.GOOGLE_STT_API_KEY) return { text: "GOOGLE_STT_API_KEY not set", ms: 0 };
+      const t0 = Date.now();
+      const text = await transcribeGoogleSTT(audioBuffer, mimeType, googleLang);
+      return { text: sanitizeTranscriptionText(text), ms: Date.now() - t0 };
+    })(),
+    (async () => {
+      if (!process.env.ELEVENLABS_API_KEY) return { text: "ELEVENLABS_API_KEY not set", ms: 0 };
+      const t0 = Date.now();
+      const key = process.env.ELEVENLABS_API_KEY;
+      const form = new FormData();
+      const blob = new Blob([audioBuffer], { type: mimeType });
+      form.append("file", blob, whisperFilenameForMime(mimeType));
+      form.append("model_id", "scribe_v2");
+      form.append("language_code", elLang === "en" ? "eng" : "afr");
+      form.append("tag_audio_events", "false");
+      const r = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
+        method: "POST",
+        headers: { "xi-api-key": key },
+        body: form,
+      });
+      if (!r.ok) {
+        const raw = await r.text();
+        throw new Error(`ElevenLabs v2: ${r.status} ${raw.slice(0, 200)}`);
+      }
+      const data = await r.json();
+      return { text: sanitizeTranscriptionText(data?.text || ""), ms: Date.now() - t0 };
+    })(),
+  ]);
+
+  return res.json({
+    google: googleResult.status === "fulfilled" ? googleResult.value : { text: `Error: ${googleResult.reason?.message}`, ms: 0 },
+    scribeV2: scribeResult.status === "fulfilled" ? scribeResult.value : { text: `Error: ${scribeResult.reason?.message}`, ms: 0 },
+    audioBytes: audioBuffer.length,
+    mimeType,
+  });
+});
+
+app.get("/test-stt.html", (_req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.sendFile(path.join(publicDir, "test-stt.html"));
 });
 
 function sanitizeTranscriptionText(input) {
@@ -1281,13 +1360,13 @@ async function transcribeGoogleSTT(audioBuffer, mimeType, languageCode = "af-ZA"
   }
   const m = String(mimeType || "").toLowerCase();
   let encoding = "WEBM_OPUS";
-  if (m.includes("mp4") || m.includes("m4a")) {
-    encoding = "MP4";
-  } else if (m.includes("ogg")) {
+  if (m.includes("ogg")) {
     encoding = "OGG_OPUS";
   } else if (m.includes("wav")) {
     encoding = "LINEAR16";
-  } else if (m.includes("webm")) {
+  } else {
+    // webm, mp4, m4a, and everything else → WEBM_OPUS
+    // Google STT v1 does not support MP4 encoding directly
     encoding = "WEBM_OPUS";
   }
   const buf = Buffer.isBuffer(audioBuffer) ? audioBuffer : Buffer.from(audioBuffer);
@@ -1299,7 +1378,6 @@ async function transcribeGoogleSTT(audioBuffer, mimeType, languageCode = "af-ZA"
       languageCode: languageCode,
       alternativeLanguageCodes: [],
       enableAutomaticPunctuation: true,
-      model: "latest_long",
     },
     audio: {
       content: buf.toString("base64"),
@@ -1319,6 +1397,40 @@ async function transcribeGoogleSTT(audioBuffer, mimeType, languageCode = "af-ZA"
   return typeof t === "string" ? t : "";
 }
 
+async function transcribeElevenLabsV2(audioBuffer, mimeType, languageCode = "af") {
+  const key = process.env.ELEVENLABS_API_KEY;
+  if (!key) throw new Error("Missing ELEVENLABS_API_KEY");
+  const lang = languageCode === "en" ? "en" : "af";
+  const elevenLang = lang === "en" ? "eng" : "afr";
+  const form = new FormData();
+  const blob = new Blob([audioBuffer], { type: mimeType });
+  form.append("file", blob, whisperFilenameForMime(mimeType));
+  form.append("model_id", "scribe_v2");
+  form.append("language_code", elevenLang);
+  form.append("tag_audio_events", "false");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
+      method: "POST",
+      headers: { "xi-api-key": key },
+      body: form,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const raw = await response.text();
+      throw new Error(`ElevenLabs v2 error: ${response.status} ${raw}`);
+    }
+    const data = await response.json();
+    return data?.text || "";
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error("ElevenLabs v2: timed out after 30s");
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function transcribeElevenLabs(audioBuffer, mimeType, languageCode = "af") {
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) {
@@ -1332,22 +1444,29 @@ async function transcribeElevenLabs(audioBuffer, mimeType, languageCode = "af") 
   form.append("model_id", "scribe_v1");
   form.append("language_code", elevenLang);
   form.append("tag_audio_events", "false");
-
-  const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
-    method: "POST",
-    headers: {
-      "xi-api-key": key,
-    },
-    body: form,
-  });
-
-  if (!response.ok) {
-    const raw = await response.text();
-    throw new Error(`ElevenLabs error: ${response.status} ${raw}`);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
+      method: "POST",
+      headers: {
+        "xi-api-key": key,
+      },
+      body: form,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const raw = await response.text();
+      throw new Error(`ElevenLabs error: ${response.status} ${raw}`);
+    }
+    const data = await response.json();
+    return data?.text || "";
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error("ElevenLabs v1: timed out after 30s");
+    throw err;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  const data = await response.json();
-  return data?.text || "";
 }
 
 async function transcribeOpenAiWhisper(audioBuffer, mimeType, languageCode = "af") {
