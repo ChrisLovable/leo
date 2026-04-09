@@ -1,4 +1,5 @@
 [build]
+  command = "node scripts/verify-index-html.js"
   publish = "public"
 
 # Proxy API to Node backend (Render). MUST come before SPA catch-all or /api/* returns index.html and breaks recording, AI, etc.

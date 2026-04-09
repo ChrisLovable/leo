@@ -29,11 +29,14 @@
           <video id="app-logo-en" src="/envideo.mp4" autoplay loop muted playsinline class="app-logo layer-en" style="width:80%;height:auto;display:block;"></video>
         </div>
         <div class="hero-input-wrap input-record-shell" style="margin-top:10px;">
-          <div class="diktafoon-textarea-frame">
+          <div class="diktafoon-textarea-frame" style="position:relative;">
             <div class="input-box-visualizer-wrap">
               <textarea id="diktafoon-text" class="input-box" placeholder="Tik of praat jou hart uit..." data-i18n-placeholder="dictationPlaceholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>
               <canvas id="audio-visualizer" aria-hidden="true"></canvas>
             </div>
+            <button type="button" class="addisionele-instruksies-btn" id="addisionele-instruksies-btn">
+              🎙️ Addisionele instruksies
+            </button>
           </div>
           <div class="textbox-actions-card" aria-label="Teks aksies">
             <button type="button" class="textbox-action-item" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">
