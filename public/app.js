@@ -508,49 +508,226 @@ function openInstruksiesModal(currentText) {
 
   document.body.appendChild(modal);
 
-  const close = () => modal.remove();
-  document.getElementById("__instruksies-close").addEventListener("click", close);
-  modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
-
   const textarea = document.getElementById("__instruksies-text");
   textarea.focus();
 
-  // Record button — uses same browser speech recognition
-  let instruksiesRecording = false;
-  let instruksiesRecognition = null;
   const recordBtn = document.getElementById("__instruksies-record");
+  let instStream = null;
+  let instRecorder = null;
+  let instChunks = [];
+  let instRecording = false;
+  let instTranscribing = false;
+  let instModalGone = false;
+  let instSpeechRec = null;
+  /** Finals only; textarea updates only after user taps Stop (not during listening). */
+  let instSpeechBuffer = [];
+  /** Shorter than main dictation min — instructions are often one sentence. */
+  const minInstAudioBytes = 900;
 
-  recordBtn.addEventListener("click", () => {
-    if (instruksiesRecording) {
-      instruksiesRecording = false;
-      instruksiesRecognition?.stop();
+  function cleanupInstMicTracks() {
+    if (instStream) {
+      try {
+        instStream.getTracks().forEach((tr) => tr.stop());
+      } catch (_e) {
+        /* ignore */
+      }
+      instStream = null;
+    }
+  }
+
+  function resetRecordBtnLabel() {
+    if (recordBtn.isConnected) {
       recordBtn.textContent = "🎙️ Dikteer";
+      recordBtn.disabled = false;
+    }
+  }
+
+  recordBtn.addEventListener("click", async () => {
+    if (instTranscribing) {
       return;
     }
+    if (instRecording) {
+      if (instRecorder && instRecorder.state !== "inactive") {
+        try {
+          instRecorder.stop();
+        } catch (_e) {
+          cleanupInstMicTracks();
+          instRecorder = null;
+          instRecording = false;
+          resetRecordBtnLabel();
+        }
+      } else if (instSpeechRec) {
+        try {
+          instSpeechRec.stop();
+        } catch (_e) {
+          instRecording = false;
+          resetRecordBtnLabel();
+        }
+      }
+      return;
+    }
+
+    const useMediaRecorder =
+      typeof MediaRecorder !== "undefined" && navigator.mediaDevices?.getUserMedia;
+
+    if (useMediaRecorder) {
+      try {
+        instStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = getSupportedMimeType();
+        instChunks = [];
+        instRecorder = mimeType
+          ? new MediaRecorder(instStream, { mimeType })
+          : new MediaRecorder(instStream);
+
+        instRecorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) {
+            instChunks.push(ev.data);
+          }
+        };
+
+        instRecorder.onstop = async () => {
+          const mimeCaptured = instRecorder?.mimeType || mimeType || "audio/webm";
+          const snap = instChunks.slice();
+          instChunks.length = 0;
+          cleanupInstMicTracks();
+          instRecorder = null;
+          const blob = new Blob(snap, { type: mimeCaptured });
+          instRecording = false;
+
+          if (instModalGone) {
+            resetRecordBtnLabel();
+            return;
+          }
+
+          if (blob.size < minInstAudioBytes) {
+            showToast(t("transcribeTooShort"));
+            resetRecordBtnLabel();
+            return;
+          }
+
+          instTranscribing = true;
+          recordBtn.textContent = t("transcribing");
+          recordBtn.disabled = true;
+          try {
+            const rawText = await transcribeAudio(blob);
+            const text = normalizeTranscriptionText(rawText);
+            if (isGarbageTranscription(text)) {
+              showToast(t("noSpeechFound"));
+              return;
+            }
+            if (text.trim() && textarea.isConnected) {
+              const cur = textarea.value.trim();
+              textarea.value = cur ? `${cur} ${text.trim()}` : text.trim();
+              showToast(t("textAdded"));
+            } else if (textarea.isConnected) {
+              showToast(t("noSpeechFound"));
+            }
+          } catch (err) {
+            showToast(String(err?.message || err) || "Transkripsie het misluk");
+          } finally {
+            instTranscribing = false;
+            resetRecordBtnLabel();
+          }
+        };
+
+        instRecording = true;
+        instRecorder.start(250);
+        recordBtn.textContent = "⏹ Stop";
+      } catch (_err) {
+        cleanupInstMicTracks();
+        instRecorder = null;
+        instRecording = false;
+        showToast(t("micUnavailable"));
+        resetRecordBtnLabel();
+      }
+      return;
+    }
+
     const RC = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!RC) {
       showToast("Spraakherkenning nie beskikbaar nie");
       return;
     }
-    instruksiesRecognition = new RC();
-    instruksiesRecognition.lang = language === "en" ? "en-ZA" : "af-ZA";
-    instruksiesRecognition.continuous = false;
-    instruksiesRecognition.interimResults = false;
-    instruksiesRecognition.onresult = (e) => {
-      const t = e.results[0]?.[0]?.transcript || "";
-      if (t) textarea.value = (textarea.value ? textarea.value + " " : "") + t;
+
+    instSpeechBuffer = [];
+    instSpeechRec = new RC();
+    instSpeechRec.lang = language === "en" ? "en-ZA" : "af-ZA";
+    instSpeechRec.continuous = true;
+    instSpeechRec.interimResults = false;
+    instSpeechRec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i += 1) {
+        if (e.results[i].isFinal) {
+          const piece = (e.results[i][0]?.transcript || "").trim();
+          if (piece) {
+            instSpeechBuffer.push(piece);
+          }
+        }
+      }
     };
-    instruksiesRecognition.onend = () => {
-      instruksiesRecording = false;
-      recordBtn.textContent = "🎙️ Dikteer";
+    instSpeechRec.onerror = () => {
+      instRecording = false;
+      instSpeechRec = null;
+      resetRecordBtnLabel();
     };
-    instruksiesRecognition.onerror = () => {
-      instruksiesRecording = false;
-      recordBtn.textContent = "🎙️ Dikteer";
+    instSpeechRec.onend = () => {
+      instRecording = false;
+      instSpeechRec = null;
+      if (instModalGone || !textarea.isConnected) {
+        instSpeechBuffer = [];
+        resetRecordBtnLabel();
+        return;
+      }
+      const joined = instSpeechBuffer.join(" ").trim();
+      instSpeechBuffer = [];
+      if (joined) {
+        const cur = textarea.value.trim();
+        textarea.value = cur ? `${cur} ${joined}` : joined;
+        showToast(t("textAdded"));
+      }
+      resetRecordBtnLabel();
     };
-    instruksiesRecognition.start();
-    instruksiesRecording = true;
-    recordBtn.textContent = "⏹ Stop";
+    try {
+      instSpeechRec.start();
+      instRecording = true;
+      recordBtn.textContent = "⏹ Stop";
+    } catch (_e) {
+      instSpeechRec = null;
+      instRecording = false;
+      showToast("Spraakherkenning nie beskikbaar nie");
+    }
+  });
+
+  function closeInstruksiesModal() {
+    instModalGone = true;
+    try {
+      if (instSpeechRec && instRecording) {
+        instSpeechRec.stop();
+      }
+    } catch (_e) {
+      /* ignore */
+    }
+    instSpeechRec = null;
+    try {
+      if (instRecorder && instRecorder.state !== "inactive") {
+        instRecorder.stop();
+      } else {
+        cleanupInstMicTracks();
+        instRecorder = null;
+      }
+    } catch (_e) {
+      cleanupInstMicTracks();
+      instRecorder = null;
+    }
+    instRecording = false;
+    instTranscribing = false;
+    modal.remove();
+  }
+
+  document.getElementById("__instruksies-close").addEventListener("click", closeInstruksiesModal);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) {
+      closeInstruksiesModal();
+    }
   });
 
   // Submit button
@@ -560,7 +737,7 @@ function openInstruksiesModal(currentText) {
       showToast("Voeg eers instruksies by");
       return;
     }
-    close();
+    closeInstruksiesModal();
     setBusy("Verfyn teks...");
     try {
       const response = await fetch("/api/ai/refine-with-instructions", {
