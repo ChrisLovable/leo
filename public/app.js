@@ -2601,29 +2601,7 @@ async function appendTranscription(blob) {
     showToast(t("textAdded"));
   } catch (error) {
     debug(`transcribe failed: ${error?.message || "unknown error"}`);
-    const rawMessage = String(error?.message || "").toLowerCase();
-    if (!useBrowserSpeechFallback) {
-      useBrowserSpeechFallback = true;
-      localStorage.setItem("useBrowserSpeechFallback", "1");
-      debug("switched to browser speech fallback after transcription error");
-      if (
-        rawMessage.includes("unusual") ||
-        rawMessage.includes("free tier") ||
-        rawMessage.includes("abuse")
-      ) {
-        showToast(t("fallbackEnabled"));
-      } else {
-        showToast(t("fallbackRetry"));
-      }
-      return;
-    }
-    if (
-      rawMessage.includes("unusual") ||
-      rawMessage.includes("free tier") ||
-      rawMessage.includes("abuse")
-    ) {
-      showToast(t("fallbackEnabled"));
-    }
+    // Never re-enable browser speech fallback — ElevenLabs Scribe is the only STT path.
     showToast(error.message);
   }
 }
