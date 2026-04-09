@@ -275,6 +275,10 @@ app.use((req, _res, next) => {
   next();
 });
 
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true });
+});
+
 // Rate limiting
 const rateLimitJson = (windowMs, max) => rateLimit({
   windowMs,
