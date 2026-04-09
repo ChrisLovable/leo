@@ -123,6 +123,12 @@ const MESSAGES = {
     pasteIosHint: "Op iPhone: tik in die teksveld, hou vas, kies Plak",
     whatsappOpened: "WhatsApp oopgemaak",
     whatsappFallback: "WhatsApp nie beskikbaar nie, teks is gekopieer",
+    diktafoonShareWhatsappAria: "Stuur teks na WhatsApp",
+    diktafoonShareEmailAria: "Maak epos oop met teks uit die boks",
+    diktafoonShareLetterAria: "Maak Google Docs oop vir brief met teks uit die boks",
+    mailtoDefaultSubject: "Boodskap vanaf Dikta-Tor",
+    letterOpened: "Google Docs oopgemaak",
+    letterCopied: "Briefteks is gekopieer - plak in Google Docs",
     appShareOpened: "App-skakel oop in WhatsApp",
     appShareCopied: "App-skakel gekopieer",
     feedbackSubmitted: "Dankie vir jou terugvoer!",
@@ -1419,13 +1425,14 @@ function setupInstallFlow() {
     return;
   }
 
-  // Start hidden — only show when we know install is possible
-  installBtn.classList.add("hidden");
+  // Show install button unless already running as installed PWA
+  if (!isStandaloneMode()) {
+    installBtn.classList.remove("hidden");
+  }
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredInstallPrompt = event;
-    installBtn.classList.remove("hidden");
   });
 
   window.addEventListener("appinstalled", () => {
@@ -1684,8 +1691,18 @@ function bindGenericButtons() {
         await pasteTo(target);
         return;
       }
-      if (action === "whatsapp") {
-        await sendToWhatsapp(target);
+      if (action === "diktafoon-external-share") {
+        const variant = (btn.dataset.shareVariant || "whatsapp").toLowerCase();
+        if (variant === "email") {
+          pulseDiktafoonShareIcon(btn, "email");
+          openDiktafoonMailto(target);
+        } else if (variant === "letter") {
+          pulseDiktafoonShareIcon(btn, "letter");
+          await openDiktafoonLetterTarget(target);
+        } else {
+          pulseDiktafoonShareIcon(btn, "whatsapp");
+          await sendToWhatsapp(target);
+        }
         return;
       }
       if (action === "share-app") {
@@ -1758,22 +1775,41 @@ function bindAiButtons() {
       const out = await writeEmailFromText(source, language, mapped);
       setInputValue("diktafoon-text", out);
       markDiktafoonAiOutputForTts();
+      startDiktafoonShareLogoPulse();
       showToast(t("emailReady"));
     } catch (error) {
       showToast(error.message);
     } finally {
       if (btn) {
-        btn.disabled = false;
         btn.classList.remove("is-latched");
       }
       setReady();
+      updateDiktafoonExportButtons();
     }
   }
 
   // Pills fire immediately on tap
   formatPills.forEach((pill) => {
     pill.addEventListener("click", () => {
-      runWriteForMe(pill.dataset.format || "whatsapp", pill);
+      const fmt = pill.dataset.format || "whatsapp";
+      const source = readInputValue("diktafoon-text").trim();
+      const shareBtn = document.getElementById("diktafoon-external-share-btn");
+      if (source) {
+        if (fmt === "epos") {
+          setDiktafoonShareVariant("email");
+          if (shareBtn) {
+            pulseDiktafoonShareIcon(shareBtn, "email");
+          }
+        } else if (fmt === "brief") {
+          setDiktafoonShareVariant("letter");
+          if (shareBtn) {
+            pulseDiktafoonShareIcon(shareBtn, "letter");
+          }
+        } else {
+          setDiktafoonShareVariant("whatsapp");
+        }
+      }
+      runWriteForMe(fmt, pill);
     });
   });
 
@@ -2698,6 +2734,122 @@ async function pasteTo(id) {
   }
 }
 
+function pulseDiktafoonShareIcon(triggerBtn, variant) {
+  const icon = triggerBtn?.querySelector?.(".textbox-action-icon");
+  if (!icon) {
+    return;
+  }
+  stopDiktafoonShareLogoPulse(triggerBtn);
+  const emailCls = "email-logo-pulsing";
+  const letterCls = "word-logo-pulsing";
+  const waCls = "whatsapp-logo-pulsing";
+  const pulseClass = variant === "email" ? emailCls : variant === "letter" ? letterCls : waCls;
+  icon.classList.remove(waCls, emailCls, letterCls, pulseClass);
+  void icon.offsetWidth;
+  icon.classList.add(pulseClass);
+  const stop = () => {
+    icon.classList.remove(pulseClass);
+  };
+  icon.addEventListener("animationend", stop, { once: true });
+  window.setTimeout(stop, 3200);
+}
+
+function startDiktafoonShareLogoPulse(triggerBtn) {
+  const btn = triggerBtn || document.getElementById("diktafoon-external-share-btn");
+  const icon = btn?.querySelector?.(".textbox-action-icon");
+  if (!btn || !icon) {
+    return;
+  }
+  const v = (btn.dataset.shareVariant || "whatsapp").toLowerCase();
+  const cls =
+    v === "email"
+      ? "email-logo-pulsing-persistent"
+      : v === "letter"
+        ? "word-logo-pulsing-persistent"
+        : "whatsapp-logo-pulsing-persistent";
+  icon.classList.remove(
+    "whatsapp-logo-pulsing-persistent",
+    "email-logo-pulsing-persistent",
+    "word-logo-pulsing-persistent",
+  );
+  icon.classList.add(cls);
+}
+
+function stopDiktafoonShareLogoPulse(triggerBtn) {
+  const btn = triggerBtn || document.getElementById("diktafoon-external-share-btn");
+  const icon = btn?.querySelector?.(".textbox-action-icon");
+  if (!icon) {
+    return;
+  }
+  icon.classList.remove(
+    "whatsapp-logo-pulsing-persistent",
+    "email-logo-pulsing-persistent",
+    "word-logo-pulsing-persistent",
+  );
+}
+
+function setDiktafoonShareVariant(variant) {
+  const btn = document.getElementById("diktafoon-external-share-btn");
+  if (!btn) {
+    return;
+  }
+  const v = variant === "email" ? "email" : variant === "letter" ? "letter" : "whatsapp";
+  btn.dataset.shareVariant = v;
+  const img = btn.querySelector(".textbox-action-icon");
+  if (img) {
+    img.src = v === "email" ? "/emaillogo.png" : v === "letter" ? "/wordlogo.png" : "/walogo1.png";
+  }
+  stopDiktafoonShareLogoPulse(btn);
+  btn.setAttribute(
+    "aria-label",
+    v === "email"
+      ? t("diktafoonShareEmailAria")
+      : v === "letter"
+        ? t("diktafoonShareLetterAria")
+        : t("diktafoonShareWhatsappAria"),
+  );
+}
+
+function extractSubjectFromDiktafoonText(body) {
+  const lines = String(body || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const subjectLine = lines.find((line) => /^(onderwerp|subject)\s*:/i.test(line));
+  if (!subjectLine) {
+    return "";
+  }
+  return subjectLine.replace(/^(onderwerp|subject)\s*:\s*/i, "").trim();
+}
+
+function openDiktafoonMailto(id) {
+  const body = readInputValue(id).trim();
+  if (!body) {
+    showToast(t("noTextToCopy"));
+    return;
+  }
+  const subject = extractSubjectFromDiktafoonText(body) || t("mailtoDefaultSubject");
+  window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+async function openDiktafoonLetterTarget(id) {
+  const body = readInputValue(id).trim();
+  if (!body) {
+    showToast(t("noTextToCopy"));
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(body);
+    showToast(t("letterCopied"), 2600);
+  } catch (_error) {
+    showToast(t("copyFailed"));
+  }
+  const opened = window.open("https://docs.new", "_blank");
+  if (opened) {
+    showToast(t("letterOpened"));
+  }
+}
+
 async function sendToWhatsapp(id) {
   const text = readInputValue(id).trim();
   if (!text) {
@@ -2735,7 +2887,7 @@ async function shareAppOnWhatsapp() {
   }
 }
 
-const TEXTAREA_FIT_MIN_FONT_PX = 12;
+const TEXTAREA_FIT_MIN_FONT_PX = 15;
 
 function parseCssLengthPx(value) {
   if (!value || value === "none" || value === "auto") {
@@ -2765,7 +2917,7 @@ function autoGrowTextarea(area) {
   const minH = getResolvedMinHeightPx(area);
   let size = baseFont;
   area.style.fontSize = `${size}px`;
-  /* Stay at min height first; shrink font down to 12px while content overflows. */
+  /* Stay at min height first; shrink font down to TEXTAREA_FIT_MIN_FONT_PX while content overflows. */
   area.style.height = `${minH}px`;
   while (area.scrollHeight > area.clientHeight + 1 && size > TEXTAREA_FIT_MIN_FONT_PX) {
     size -= 1;
@@ -2788,6 +2940,9 @@ function autoGrowAll() {
   const textareas = Array.from(document.querySelectorAll("textarea"));
   textareas.forEach((area) => {
     const grow = () => {
+      if (area.id === "diktafoon-text") {
+        stopDiktafoonShareLogoPulse();
+      }
       autoGrowTextarea(area);
       updateClearButtonStates();
       if (area.id === "diktafoon-text") {
@@ -2882,6 +3037,7 @@ function setRecorderButtonState(isRecording) {
     });
     updateDiktafoonTtsButton();
   }
+  updateDiktafoonExportButtons();
 }
 
 function updateClearButtonStates() {
@@ -2890,6 +3046,25 @@ function updateClearButtonStates() {
     const hasText = Boolean(readInputValue(target).trim());
     btn.classList.toggle("has-text", hasText);
   });
+  updateDiktafoonExportButtons();
+}
+
+/** WhatsApp toolbar + format pills (WhatsApp / e-pos / brief): only when not recording and diktafoon has text. */
+function updateDiktafoonExportButtons() {
+  const dikta = document.getElementById("diktafoon-text");
+  if (!dikta) {
+    return;
+  }
+  const hasText = Boolean((dikta.value || "").trim());
+  const enable = !recording && hasText;
+  document.querySelectorAll('[data-action="diktafoon-external-share"]').forEach((btn) => {
+    btn.disabled = !enable;
+  });
+  document
+    .querySelectorAll('.format-pill[data-format="whatsapp"], .format-pill[data-format="epos"], .format-pill[data-format="brief"]')
+    .forEach((btn) => {
+      btn.disabled = !enable;
+    });
 }
 
 function showToast(message, durationMs = 3600) {
@@ -2934,4 +3109,17 @@ function applyTranslations() {
     const key = el.dataset.i18nPlaceholder;
     el.placeholder = t(key);
   });
+  const shareBtn = document.getElementById("diktafoon-external-share-btn");
+  if (shareBtn) {
+    const raw = (shareBtn.dataset.shareVariant || "whatsapp").toLowerCase();
+    const v = raw === "email" ? "email" : raw === "letter" ? "letter" : "whatsapp";
+    shareBtn.setAttribute(
+      "aria-label",
+      v === "email"
+        ? t("diktafoonShareEmailAria")
+        : v === "letter"
+          ? t("diktafoonShareLetterAria")
+          : t("diktafoonShareWhatsappAria"),
+    );
+  }
 }
