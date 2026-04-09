@@ -646,7 +646,7 @@ app.post("/api/transcribe", async (req, res) => {
     const whisperLang = langHint === "en" ? "en" : "af";
     let text;
     if (process.env.ELEVENLABS_API_KEY) {
-      text = await transcribeElevenLabs(audioBuffer, mimeType);
+      text = await transcribeElevenLabs(audioBuffer, mimeType, whisperLang);
       usageStats.elevenLabsRequests += 1;
       void logAiUsageToSupabase("transcribe", {
         elevenlabs_requests_inc: 1,
@@ -986,6 +986,48 @@ app.post("/api/ai/refine", async (req, res) => {
   }
 });
 
+app.post("/api/ai/refine-with-instructions", async (req, res) => {
+  try {
+    const { currentText, instructions, format = "unknown", language = "af" } = req.body || {};
+    const normalizedLanguage = normalizeAppLanguage(language);
+    if (!currentText) {
+      return res.status(400).json({ error: "Missing currentText." });
+    }
+    if (!instructions) {
+      return res.status(400).json({ error: "Missing instructions." });
+    }
+    const langRule = getResponseLanguageInstruction(normalizedLanguage);
+    const systemPrompt = normalizedLanguage === "af"
+      ? [
+          "Jy is 'n teks-verfyningsassistent.",
+          langRule,
+          "Jy ontvang 'n bestaande teks en spesifieke instruksies van die gebruiker om dit te verfyn.",
+          "Pas die instruksies presies toe op die teks.",
+          "Behou die oorspronklike formaat en toon tensy die instruksies anders sê.",
+          "Moenie feite byvoeg of verwyder wat nie in die instruksies genoem word nie.",
+          "Gee slegs die verfynde teks terug — geen verduideliking, geen voorwoord.",
+        ].join(" ")
+      : [
+          "You are a text refinement assistant.",
+          langRule,
+          "You receive an existing text and specific instructions from the user to refine it.",
+          "Apply the instructions exactly to the text.",
+          "Preserve the original format and tone unless the instructions say otherwise.",
+          "Do not add or remove facts not mentioned in the instructions.",
+          "Return only the refined text — no explanation, no preamble.",
+        ].join(" ");
+    const userPrompt = [
+      `Format: ${format}`,
+      `\nCurrent text:\n${currentText}`,
+      `\nUser instructions:\n${instructions}`,
+    ].join("");
+    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_refine");
+    return res.json({ text: responseText });
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "Refine with instructions failed." });
+  }
+});
+
 app.post("/api/ai/rewrite-my-words", async (req, res) => {
   try {
     const { text, language = "af" } = req.body || {};
@@ -1220,16 +1262,18 @@ function whisperFilenameForMime(mimeType) {
   return "speech.webm";
 }
 
-async function transcribeElevenLabs(audioBuffer, mimeType) {
+async function transcribeElevenLabs(audioBuffer, mimeType, languageCode = "af") {
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) {
     throw new Error("Missing ELEVENLABS_API_KEY");
   }
+  const lang = languageCode === "en" ? "en" : "af";
+  const elevenLang = lang === "en" ? "eng" : "afr";
   const form = new FormData();
   const blob = new Blob([audioBuffer], { type: mimeType });
   form.append("file", blob, whisperFilenameForMime(mimeType));
   form.append("model_id", "scribe_v1");
-  form.append("language_code", "afr");
+  form.append("language_code", elevenLang);
   form.append("tag_audio_events", "false");
 
   const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {

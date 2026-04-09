@@ -111,6 +111,8 @@ const MESSAGES = {
     micUnavailable: "Mikrofoon is nie beskikbaar nie",
     listening: "Besig om te luister",
     transcribing: "Transkribeer...",
+    transcribeTooShort:
+      "Opname te kort of te stil — praat ’n volle sin en wag tot “Moeg gepraat” klaar is voordat jy weer begin.",
     noSpeechFound: "Geen spraak gevind",
     textAdded: "Teks bygevoeg",
     noTextToCopy: "Geen teks om te kopieer",
@@ -222,6 +224,8 @@ let mediaStream = null;
 /** Extra mic stream used only for the waveform when dictating via Web Speech (no MediaRecorder audio). */
 let vizMeterStream = null;
 let audioChunks = [];
+/** Ensures each stop→transcribe finishes before the next recording clears buffers (avoids wrong/gibberish STT). */
+let mediaTranscribeTail = Promise.resolve();
 let recording = false;
 const recordingLockPrevDisabled = new WeakMap();
 let pingPlayed = false;
@@ -461,6 +465,127 @@ function hideRaterPanel() {
   }
 }
 
+function bindAddisioneleInstruksies() {
+  const btn = document.getElementById("addisionele-instruksies-btn");
+  if (!btn) return;
+
+  btn.addEventListener("click", () => {
+    const currentText = readInputValue("diktafoon-text").trim();
+    if (!currentText) return;
+    openInstruksiesModal(currentText);
+  });
+}
+
+function openInstruksiesModal(currentText) {
+  if (document.getElementById("__instruksies-modal")) return;
+
+  const modal = document.createElement("div");
+  modal.id = "__instruksies-modal";
+  modal.style.cssText = [
+    "position:fixed","inset:0","z-index:99997",
+    "display:flex","align-items:flex-end","justify-content:center",
+    "background:rgba(0,0,0,0.75)","padding:1rem",
+  ].join(";");
+
+  modal.innerHTML = `
+    <div style="background:#111;border:1px solid #2a2a2a;border-radius:16px;padding:1.5rem;max-width:420px;width:100%;color:#eee;font-family:sans-serif;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+        <strong style="font-size:1rem;color:#D4AF37;">🎙️ Addisionele instruksies</strong>
+        <button id="__instruksies-close" style="background:none;border:none;color:#888;font-size:1.5rem;cursor:pointer;line-height:1;padding:0 4px;">×</button>
+      </div>
+      <p style="margin:0 0 0.75rem;font-size:0.82rem;color:#aaa;">Sê vir Dikta-Tor hoe om die teks te verfyn. Byvoorbeeld: "Begin met Hallo Willem" of "Maak dit korter".</p>
+      <textarea id="__instruksies-text" style="width:100%;min-height:100px;background:#0a0a0a;border:1px solid #333;border-radius:8px;color:#eee;font-family:sans-serif;font-size:0.9rem;padding:10px;box-sizing:border-box;resize:none;" placeholder="Tik of dikteer jou instruksies..."></textarea>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:0.75rem;">
+        <button id="__instruksies-record" style="padding:0.65rem;background:linear-gradient(180deg,#3d8c3d 0%,#2d6a2d 55%,#1a3f1a 100%);border:1px solid #D4AF37;border-radius:10px;color:#fff;font-size:0.85rem;font-weight:600;cursor:pointer;">
+          🎙️ Dikteer
+        </button>
+        <button id="__instruksies-submit" style="padding:0.65rem;background:linear-gradient(180deg,#3d8c3d 0%,#2d6a2d 55%,#1a3f1a 100%);border:1px solid #D4AF37;border-radius:10px;color:#fff;font-size:0.85rem;font-weight:600;cursor:pointer;">
+          ✓ Verfyn
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  const close = () => modal.remove();
+  document.getElementById("__instruksies-close").addEventListener("click", close);
+  modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+
+  const textarea = document.getElementById("__instruksies-text");
+  textarea.focus();
+
+  // Record button — uses same browser speech recognition
+  let instruksiesRecording = false;
+  let instruksiesRecognition = null;
+  const recordBtn = document.getElementById("__instruksies-record");
+
+  recordBtn.addEventListener("click", () => {
+    if (instruksiesRecording) {
+      instruksiesRecording = false;
+      instruksiesRecognition?.stop();
+      recordBtn.textContent = "🎙️ Dikteer";
+      return;
+    }
+    const RC = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!RC) {
+      showToast("Spraakherkenning nie beskikbaar nie");
+      return;
+    }
+    instruksiesRecognition = new RC();
+    instruksiesRecognition.lang = language === "en" ? "en-ZA" : "af-ZA";
+    instruksiesRecognition.continuous = false;
+    instruksiesRecognition.interimResults = false;
+    instruksiesRecognition.onresult = (e) => {
+      const t = e.results[0]?.[0]?.transcript || "";
+      if (t) textarea.value = (textarea.value ? textarea.value + " " : "") + t;
+    };
+    instruksiesRecognition.onend = () => {
+      instruksiesRecording = false;
+      recordBtn.textContent = "🎙️ Dikteer";
+    };
+    instruksiesRecognition.onerror = () => {
+      instruksiesRecording = false;
+      recordBtn.textContent = "🎙️ Dikteer";
+    };
+    instruksiesRecognition.start();
+    instruksiesRecording = true;
+    recordBtn.textContent = "⏹ Stop";
+  });
+
+  // Submit button
+  document.getElementById("__instruksies-submit").addEventListener("click", async () => {
+    const instructions = textarea.value.trim();
+    if (!instructions) {
+      showToast("Voeg eers instruksies by");
+      return;
+    }
+    close();
+    setBusy("Verfyn teks...");
+    try {
+      const response = await fetch("/api/ai/refine-with-instructions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentText,
+          instructions,
+          format: documentRaterDiktafoonFormat || "unknown",
+          language,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      setInputValue("diktafoon-text", data.text || "");
+      markDiktafoonAiOutputForTts();
+      showToast("Teks verfyn ✓");
+    } catch (err) {
+      showToast(err.message || "Verfyn het misluk");
+    } finally {
+      setReady();
+    }
+  });
+}
+
 function bindDocumentRater() {
   buildRaterRowsIfNeeded();
   syncDocumentRaterChrome();
@@ -508,6 +633,7 @@ function setup() {
   bindOutlookMail();
   bindGenericButtons();
   bindAiButtons();
+  bindAddisioneleInstruksies();
   bindDocumentRater();
   bindLanguageToggle();
   autoGrowAll();
@@ -1675,20 +1801,9 @@ function bindGenericButtons() {
 }
 
 function bindAiButtons() {
-  // Format pill selector
-  let selectedWriteFormat = "whatsapp";
   const formatPills = Array.from(document.querySelectorAll(".format-pill"));
-  const skryfVirMyBtn = document.getElementById("skryf-vir-my-btn");
-
-  formatPills.forEach((pill) => {
-    pill.addEventListener("click", () => {
-      selectedWriteFormat = pill.dataset.format || "whatsapp";
-      formatPills.forEach((p) => {
-        p.classList.toggle("active", p === pill);
-        p.setAttribute("aria-pressed", p === pill ? "true" : "false");
-      });
-    });
-  });
+  const makeTidyBtn = document.getElementById("make-tidy-btn");
+  const rewriteProBtn = document.getElementById("rewrite-pro-btn");
 
   async function runWriteForMe(type, btn) {
     const source = readInputValue("diktafoon-text").trim();
@@ -1696,12 +1811,10 @@ function bindAiButtons() {
       showToast(t("addTextFirst"));
       return;
     }
-
     if (btn) {
       btn.disabled = true;
       btn.classList.add("is-latched");
     }
-
     setBusy(t("writingEmail"));
     try {
       const mapped = type === "whatsapp" ? "whatsapp" : type === "brief" ? "letter" : "email";
@@ -1722,7 +1835,12 @@ function bindAiButtons() {
     }
   }
 
-  skryfVirMyBtn?.addEventListener("click", () => runWriteForMe(selectedWriteFormat, skryfVirMyBtn));
+  // Pills fire immediately on tap
+  formatPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      runWriteForMe(pill.dataset.format || "whatsapp", pill);
+    });
+  });
 
   makeTidyBtn?.addEventListener("click", async () => {
     const source = readInputValue("diktafoon-text").trim();
@@ -1967,6 +2085,11 @@ async function startRecording(startBtn) {
     setReady();
     showToast(t("micUnavailable"));
     return;
+  }
+  try {
+    await mediaTranscribeTail;
+  } catch (_e) {
+    /* prior job already logged */
   }
   audioChunks = [];
   try {
@@ -2473,11 +2596,20 @@ async function ensureRecorder() {
     };
 
     mediaRecorder.onstop = async () => {
+      const chunksSnapshot = audioChunks.slice();
+      audioChunks.length = 0;
       const blobType = mediaRecorder?.mimeType || mimeType || "audio/webm";
-      const blob = new Blob(audioChunks, { type: blobType });
+      const blob = new Blob(chunksSnapshot, { type: blobType });
       debug(`recording stopped, blob bytes=${blob.size}`);
-      await appendTranscription(blob);
-      setReady();
+      const job = mediaTranscribeTail.then(() => appendTranscription(blob));
+      mediaTranscribeTail = job.catch((err) => {
+        debug(`mediaTranscribeTail: ${err?.message || err}`);
+      });
+      try {
+        await job;
+      } finally {
+        setReady();
+      }
     };
     mediaRecorder.onerror = (event) => {
       debug(`media recorder error: ${event?.error?.name || "unknown"}`);
@@ -2504,7 +2636,14 @@ function isRecorderUsable() {
   return tracks.some((track) => track.readyState === "live");
 }
 
+const MIN_TRANSCRIBE_BYTES = 1800;
+
 async function appendTranscription(blob) {
+  if (!blob || blob.size < MIN_TRANSCRIBE_BYTES) {
+    debug(`transcribe skipped: blob too small (${blob?.size || 0} B)`);
+    showToast(t("transcribeTooShort"));
+    return;
+  }
   setBusy(t("transcribing"));
   debug("sending audio to /api/transcribe");
   try {
@@ -2838,6 +2977,12 @@ function updateClearButtonStates() {
     const hasText = Boolean(readInputValue(target).trim());
     btn.classList.toggle("has-text", hasText);
   });
+  // Show addisionele instruksies button only when diktafoon-text has content
+  const addBtn = document.getElementById("addisionele-instruksies-btn");
+  if (addBtn) {
+    const hasContent = Boolean(readInputValue("diktafoon-text").trim());
+    addBtn.classList.toggle("visible", hasContent);
+  }
 }
 
 function showToast(message, durationMs = 3600) {
