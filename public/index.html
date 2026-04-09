@@ -29,14 +29,11 @@
           <video id="app-logo-en" src="/envideo.mp4" autoplay loop muted playsinline class="app-logo layer-en" style="width:80%;height:auto;display:block;"></video>
         </div>
         <div class="hero-input-wrap input-record-shell" style="margin-top:10px;">
-          <div class="diktafoon-textarea-frame" style="position:relative;">
+          <div class="diktafoon-textarea-frame">
             <div class="input-box-visualizer-wrap">
               <textarea id="diktafoon-text" class="input-box" placeholder="Tik of praat jou hart uit..." data-i18n-placeholder="dictationPlaceholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true"></textarea>
               <canvas id="audio-visualizer" aria-hidden="true"></canvas>
             </div>
-            <button type="button" class="addisionele-instruksies-btn" id="addisionele-instruksies-btn">
-              🎙️ Addisionele instruksies
-            </button>
           </div>
           <div class="textbox-actions-card" aria-label="Teks aksies">
             <button type="button" class="textbox-action-item" id="app-info-btn" aria-haspopup="dialog" aria-controls="app-info-modal" aria-label="Inligting">
@@ -55,7 +52,7 @@
               <span class="textbox-action-label">Vee uit</span>
               <img class="textbox-action-icon" src="/broom.png" alt="" />
             </button>
-            <button type="button" class="textbox-action-item" data-action="whatsapp" data-target="diktafoon-text" aria-label="Stuur teks na WhatsApp">
+            <button type="button" class="textbox-action-item" id="diktafoon-external-share-btn" data-action="diktafoon-external-share" data-target="diktafoon-text" data-share-variant="whatsapp" aria-label="Stuur teks na WhatsApp">
               <span class="textbox-action-label">WhatsApp</span>
               <img class="textbox-action-icon" src="/walogo1.png" alt="" width="56" height="56" decoding="async" />
             </button>
@@ -359,7 +356,19 @@
             <div class="info-icon-help-thumb">
               <img src="/walogo1.png" alt="" class="info-icon-help-img info-icon-help-img--tool" loading="lazy" />
             </div>
-            <p><strong>WhatsApp:</strong> Maak WhatsApp oop met jou teks gereed om te stuur.</p>
+            <p><strong>WhatsApp-knoppie:</strong> Maak WhatsApp oop met jou teks klaar ingevul, sodat jy dit direk vir iemand kan stuur.</p>
+          </div>
+          <div class="info-icon-help-row">
+            <div class="info-icon-help-thumb">
+              <img src="/emaillogo.png" alt="" class="info-icon-help-img info-icon-help-img--tool" loading="lazy" />
+            </div>
+            <p><strong>E-pos-knoppie:</strong> Maak jou e-posprogram oop en sit die teks outomaties in die boodskap, gereed om te stuur.</p>
+          </div>
+          <div class="info-icon-help-row">
+            <div class="info-icon-help-thumb">
+              <img src="/wordlogo.png" alt="" class="info-icon-help-img info-icon-help-img--tool" loading="lazy" />
+            </div>
+            <p><strong>Brief-knoppie:</strong> Kopieer jou teks en maak Google Docs oop (docs.new), sodat jy dit as ’n brief kan plak en finaliseer.</p>
           </div>
           <div class="info-icon-help-row">
             <div class="info-icon-help-thumb">

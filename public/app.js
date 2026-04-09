@@ -1477,7 +1477,7 @@ function setupInstallFlow() {
         deferredInstallPrompt = null;
       }
     } else {
-      buildInstallInstructionModal();
+      showToast(t("installUnavailable"));
     }
   });
 
