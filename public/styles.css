@@ -556,6 +556,11 @@ body.is-recording .btn.is-recording-locked:not(.is-latched):not([data-action="st
   z-index: 1;
 }
 
+/* Obsolete control: keep hidden even if stale HTML is served from older deploys/cache. */
+.addisionele-instruksies-btn {
+  display: none !important;
+}
+
 .diktafoon-textarea-frame {
   position: relative;
   width: 100%;

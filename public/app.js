@@ -513,6 +513,7 @@ function setup() {
   debug(`ua: ${navigator.userAgent}`);
   debug(`speech api: ${Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)}`);
   debug(`fallback preset: ${useBrowserSpeechFallback ? "on" : "off"}`);
+  removeLegacyAddisioneleInstruksiesUi();
   bindTabs();
   maybeOpenOutlookAnswerTab();
   bindOutlookMail();
@@ -546,6 +547,20 @@ function setup() {
   bindAdminStatsGesture();
   initAnalytics();
   setReady();
+}
+
+/** Safety cleanup: remove obsolete "Addisionele instruksies" button if stale markup is served. */
+function removeLegacyAddisioneleInstruksiesUi() {
+  const byId = document.getElementById("addisionele-instruksies-btn");
+  const byClass = Array.from(document.querySelectorAll(".addisionele-instruksies-btn"));
+  if (byId) {
+    byId.remove();
+  }
+  byClass.forEach((el) => {
+    if (el && el.isConnected) {
+      el.remove();
+    }
+  });
 }
 
 function bindAdminStatsGesture() {
