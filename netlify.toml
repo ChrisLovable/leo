@@ -1,6 +1,13 @@
 [build]
   publish = "public"
 
+# Proxy API to Node backend (Render). MUST come before SPA catch-all or /api/* returns index.html and breaks recording, AI, etc.
+[[redirects]]
+  from = "/api/*"
+  to = "https://dikta-tor.onrender.com/api/:splat"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
