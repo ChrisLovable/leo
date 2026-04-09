@@ -1449,14 +1449,13 @@ function setupInstallFlow() {
     return;
   }
 
-  // Show install button unless already running as installed PWA
-  if (!isStandaloneMode()) {
-    installBtn.classList.remove("hidden");
-  }
+  // Default hidden: only show when browser exposes native install prompt.
+  installBtn.classList.add("hidden");
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredInstallPrompt = event;
+    installBtn.classList.remove("hidden");
   });
 
   window.addEventListener("appinstalled", () => {
@@ -1477,7 +1476,7 @@ function setupInstallFlow() {
         deferredInstallPrompt = null;
       }
     } else {
-      showToast(t("installUnavailable"));
+      // No fallback modal/toast: if prompt is unavailable, do nothing.
     }
   });
 

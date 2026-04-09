@@ -699,14 +699,44 @@ app.post("/api/transcribe", async (req, res) => {
     let text;
     let sttEngine;
     if (process.env.ELEVENLABS_API_KEY) {
-      // Primary: ElevenLabs Scribe v2 — best Afrikaans accuracy
-      text = await transcribeElevenLabsV2(audioBuffer, mimeType, whisperLang);
-      usageStats.elevenLabsRequests += 1;
-      void logAiUsageToSupabase("transcribe", {
-        elevenlabs_requests_inc: 1,
-        elevenlabs_audio_bytes_inc: audioBuffer.length,
-      });
-      sttEngine = "elevenlabs_scribe_v2";
+      // Primary: ElevenLabs Scribe v2 — best Afrikaans accuracy.
+      // On transient upstream failures (503/5xx/429/timeout), fail over to secondary STT.
+      try {
+        text = await transcribeElevenLabsV2(audioBuffer, mimeType, whisperLang);
+        usageStats.elevenLabsRequests += 1;
+        void logAiUsageToSupabase("transcribe", {
+          elevenlabs_requests_inc: 1,
+          elevenlabs_audio_bytes_inc: audioBuffer.length,
+        });
+        sttEngine = "elevenlabs_scribe_v2";
+      } catch (primaryErr) {
+        const reason = String(primaryErr?.message || "");
+        const canFallback =
+          /\b(429|500|502|503|504)\b/.test(reason) ||
+          /timed out|timeout|network|fetch failed|service unavailable/i.test(reason);
+        if (!canFallback) {
+          throw primaryErr;
+        }
+        console.warn(
+          JSON.stringify({
+            diktaTor: "stt_primary_failed_fallback",
+            primary: "elevenlabs_scribe_v2",
+            reason: reason.slice(0, 280),
+          }),
+        );
+        if (process.env.GOOGLE_STT_API_KEY) {
+          text = await transcribeGoogleSTT(audioBuffer, mimeType, googleLangCode);
+          sttEngine = "google_stt_fallback";
+        } else {
+          text = await transcribeOpenAiWhisper(audioBuffer, mimeType, whisperLang);
+          usageStats.openAiRequests += 1;
+          void logAiUsageToSupabase("transcribe", {
+            openai_requests_inc: 1,
+            openai_tokens_inc: 0,
+          });
+          sttEngine = "openai_whisper_stt_fallback";
+        }
+      }
     } else if (process.env.GOOGLE_STT_API_KEY) {
       text = await transcribeGoogleSTT(audioBuffer, mimeType, googleLangCode);
       sttEngine = "google_stt";
@@ -726,7 +756,9 @@ app.post("/api/transcribe", async (req, res) => {
         mimeType,
       }),
     );
-    return res.json({ text: sanitizeTranscriptionText(text) });
+    const sanitized = sanitizeTranscriptionText(text);
+    const normalized = await normalizeSpokenNumbers(sanitized, whisperLang);
+    return res.json({ text: normalized });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Transcription failed." });
   }
@@ -803,6 +835,51 @@ function sanitizeTranscriptionText(input) {
     " ",
   );
   return text.replace(/\s+/g, " ").trim();
+}
+
+async function normalizeSpokenNumbers(text, language) {
+  if (!process.env.OPENAI_API_KEY) return text;
+  const lang = language === "en" ? "English" : "Afrikaans";
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        max_tokens: 500,
+        temperature: 0,
+        messages: [
+          {
+            role: "system",
+            content: `You are a text formatter for ${lang} transcriptions. Your only job is to convert spoken numbers into their correct numeric form. Rules:
+- Phone numbers (7+ individually spoken digits): combine into a single number e.g. "zero seven two one two three four five six seven" → "0721234567"
+- ID numbers (13 individually spoken digits): combine into a single number
+- Rand amounts: convert to numeric e.g. "tweehonderd en vyftig rand en ses en vyftig sent" → "R250.56" or "two hundred and fifty rand" → "R250"
+- Percentages: convert e.g. "vyftig persent" → "50%"
+- Simple counts and ages: convert e.g. "hy is dertig jaar oud" → "hy is 30 jaar oud"
+- Do NOT change anything else — keep all other words exactly as they are
+- Return ONLY the corrected text, nothing else`,
+          },
+          {
+            role: "user",
+            content: text,
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!response.ok) return text;
+    const data = await response.json();
+    return data?.choices?.[0]?.message?.content?.trim() || text;
+  } catch {
+    return text;
+  }
 }
 
 /** Google does not ship en-ZA Neural2 voices; env often wrongly sets en-ZA-Neural2-A. */
