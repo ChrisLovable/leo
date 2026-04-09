@@ -243,7 +243,12 @@ let speechRecognition = null;
 let speechSessionStartText = "";
 let speechSessionBuffer = "";
 const isDesktop = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-let useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
+let useBrowserSpeechFallback = false;
+try {
+  useBrowserSpeechFallback = localStorage.getItem("useBrowserSpeechFallback") === "1";
+} catch (_storageError) {
+  useBrowserSpeechFallback = false;
+}
 debug(`isDesktop=${isDesktop} useBrowserSpeechFallback=${useBrowserSpeechFallback}`);
 let recordingStartedAtMs = 0;
 let startPending = false;
@@ -1037,8 +1042,12 @@ function bindInfoModal() {
 function animateInfoButtonOnOpen() {
   if (!appInfoBtn) return;
   // Once per page load (app open)
-  if (sessionStorage.getItem("dikta_tor_info_btn_intro_v1") === "1") return;
-  sessionStorage.setItem("dikta_tor_info_btn_intro_v1", "1");
+  try {
+    if (sessionStorage.getItem("dikta_tor_info_btn_intro_v1") === "1") return;
+    sessionStorage.setItem("dikta_tor_info_btn_intro_v1", "1");
+  } catch (_storageError) {
+    /* ignore storage failures and continue rendering UI */
+  }
 
   const originalHtml = appInfoBtn.innerHTML;
   appInfoBtn.textContent = "Lees hier as jy nog nie het";
@@ -1474,8 +1483,16 @@ function setupInstallFlow() {
 
   // First-visit nudge: pulse install button after 8s to draw attention
   const NUDGE_KEY = "dikta_install_nudge_v1";
-  if (!sessionStorage.getItem(NUDGE_KEY)) {
-    sessionStorage.setItem(NUDGE_KEY, "1");
+  let nudgeSeen = false;
+  try {
+    nudgeSeen = sessionStorage.getItem(NUDGE_KEY) === "1";
+    if (!nudgeSeen) {
+      sessionStorage.setItem(NUDGE_KEY, "1");
+    }
+  } catch (_storageError) {
+    nudgeSeen = false;
+  }
+  if (!nudgeSeen) {
     setTimeout(() => {
       if (!isStandaloneMode() && installBtn && !installBtn.classList.contains("hidden")) {
         if (!document.getElementById("__pulse-style")) {
