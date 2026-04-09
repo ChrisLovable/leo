@@ -203,7 +203,6 @@ const MESSAGES = {
 };
 
 let language = "af";
-const uiLanguage = "af";
 let serverTtsAvailable = false;
 /* Start at 1 so non-AI dictation can use TTS; AI rewrites call markDiktafoonAiOutputForTts to bump. */
 let diktafoonTtsGeneration = 1;
@@ -3112,7 +3111,8 @@ function debug(message) {
 }
 
 function t(key) {
-  return MESSAGES[uiLanguage][key] || key;
+  const pack = MESSAGES[language] || MESSAGES.af;
+  return pack[key] || MESSAGES.af[key] || key;
 }
 
 function applyTranslations() {
