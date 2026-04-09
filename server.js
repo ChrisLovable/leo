@@ -7,6 +7,7 @@
  */
 require("dotenv").config();
 const express = require("express");
+const rateLimit = require("express-rate-limit");
 const path = require("path");
 const crypto = require("crypto");
 require("@azure/msal-node");
@@ -642,16 +643,26 @@ app.post("/api/transcribe", async (req, res) => {
       return res.status(400).json({ error: "No audio body received." });
     }
 
+    if (audioBuffer.length < 1800) {
+      return res.status(400).json({ error: "Opname te kort of te stil." });
+    }
+
     const langHint = String(req.header("x-dikta-lang") || "af").toLowerCase();
     const whisperLang = langHint === "en" ? "en" : "af";
+    const googleLangCode = whisperLang === "en" ? "en-ZA" : "af-ZA";
     let text;
-    if (process.env.ELEVENLABS_API_KEY) {
+    let sttEngine;
+    if (process.env.GOOGLE_STT_API_KEY) {
+      text = await transcribeGoogleSTT(audioBuffer, mimeType, googleLangCode);
+      sttEngine = "google_stt";
+    } else if (process.env.ELEVENLABS_API_KEY) {
       text = await transcribeElevenLabs(audioBuffer, mimeType, whisperLang);
       usageStats.elevenLabsRequests += 1;
       void logAiUsageToSupabase("transcribe", {
         elevenlabs_requests_inc: 1,
         elevenlabs_audio_bytes_inc: audioBuffer.length,
       });
+      sttEngine = "elevenlabs_scribe_stt";
     } else {
       text = await transcribeOpenAiWhisper(audioBuffer, mimeType, whisperLang);
       usageStats.openAiRequests += 1;
@@ -659,10 +670,11 @@ app.post("/api/transcribe", async (req, res) => {
         openai_requests_inc: 1,
         openai_tokens_inc: 0,
       });
+      sttEngine = "openai_whisper_stt";
     }
     console.log(
       JSON.stringify({
-        diktaTor: process.env.ELEVENLABS_API_KEY ? "elevenlabs_scribe_stt" : "openai_whisper_stt",
+        diktaTor: sttEngine,
         audioBytes: audioBuffer.length,
         mimeType,
       }),
@@ -1260,6 +1272,51 @@ function whisperFilenameForMime(mimeType) {
   if (m.includes("wav")) return "speech.wav";
   if (m.includes("mpeg") || m.includes("mp3")) return "speech.mp3";
   return "speech.webm";
+}
+
+async function transcribeGoogleSTT(audioBuffer, mimeType, languageCode = "af-ZA") {
+  const key = process.env.GOOGLE_STT_API_KEY;
+  if (!key) {
+    throw new Error("Missing GOOGLE_STT_API_KEY");
+  }
+  const m = String(mimeType || "").toLowerCase();
+  let encoding = "WEBM_OPUS";
+  if (m.includes("mp4") || m.includes("m4a")) {
+    encoding = "MP4";
+  } else if (m.includes("ogg")) {
+    encoding = "OGG_OPUS";
+  } else if (m.includes("wav")) {
+    encoding = "LINEAR16";
+  } else if (m.includes("webm")) {
+    encoding = "WEBM_OPUS";
+  }
+  const buf = Buffer.isBuffer(audioBuffer) ? audioBuffer : Buffer.from(audioBuffer);
+  const url = `https://speech.googleapis.com/v1/speech:recognize?key=${encodeURIComponent(key)}`;
+  const body = {
+    config: {
+      encoding,
+      sampleRateHertz: 48000,
+      languageCode: languageCode,
+      alternativeLanguageCodes: [],
+      enableAutomaticPunctuation: true,
+      model: "latest_long",
+    },
+    audio: {
+      content: buf.toString("base64"),
+    },
+  };
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const raw = await response.text();
+    throw new Error(`Google STT error: ${response.status} ${raw}`);
+  }
+  const data = await response.json();
+  const t = data?.results?.[0]?.alternatives?.[0]?.transcript;
+  return typeof t === "string" ? t : "";
 }
 
 async function transcribeElevenLabs(audioBuffer, mimeType, languageCode = "af") {

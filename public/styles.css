@@ -1657,40 +1657,75 @@ body.is-recording .tab-panel.active .btn-grid {
   justify-content: center;
   gap: 4px;
   padding: 10px 4px;
-  border-radius: 20px;
-  border: 1.5px solid rgba(212, 175, 55, 0.35);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.55);
+  border-radius: 14px;
+  border: 1px solid var(--accent);
+  background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
+  color: #ffffff;
   font-family: var(--font-af);
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: all 0.15s ease;
   white-space: nowrap;
-}
-
-.format-pill.active {
-  background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
-  border-color: var(--accent);
-  color: #ffffff;
+  text-shadow: 0 1px 0 rgba(0,0,0,0.35);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.2),
+    inset 0 2px 0 rgba(255,255,255,0.28),
+    inset 0 -5px 0 rgba(0,0,0,0.25),
+    0 8px 0 #0a4a31,
+    0 12px 20px rgba(0,0,0,0.45);
+  transition: transform 0.04s ease, box-shadow 0.04s ease;
+  min-height: var(--btn-min-height);
+}
+
+.format-pill:active,
+.format-pill.is-latched {
+  transform: translateY(8px) scale(0.995);
+  box-shadow:
+    inset 0 2px 0 rgba(255,255,255,0.22),
+    inset 0 -2px 0 rgba(0,0,0,0.25),
+    0 1px 0 #4fa329,
+    0 2px 6px rgba(0,0,0,0.42);
+}
+
+/* Addisionele instruksies button */
+.addisionele-instruksies-btn {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: linear-gradient(180deg, #3d8c3d 0%, #2d6a2d 55%, #1a3f1a 100%);
+  color: #ffffff;
+  font-family: var(--font-af);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  text-shadow: 0 1px 0 rgba(0,0,0,0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.28),
+    inset 0 -3px 0 rgba(0,0,0,0.25),
     0 4px 0 #0a4a31,
-    0 6px 14px rgba(0, 0, 0, 0.4);
+    0 6px 12px rgba(0,0,0,0.4);
+  transition: transform 0.04s ease, box-shadow 0.04s ease;
+  z-index: 10;
+  display: none;
 }
 
-.format-pill:active:not(.active) {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.8);
+.addisionele-instruksies-btn.visible {
+  display: block;
 }
 
-/* Skryf vir my execute button */
-#skryf-vir-my-btn {
-  width: 100%;
-  margin-bottom: var(--btn-stack-gap-y);
+.addisionele-instruksies-btn:active {
+  transform: translateY(4px);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.22),
+    inset 0 -1px 0 rgba(0,0,0,0.25),
+    0 1px 0 #4fa329,
+    0 2px 4px rgba(0,0,0,0.35);
 }
 
 .write-type-title {
