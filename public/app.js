@@ -241,6 +241,7 @@ const RATER_DIM_I18N = {
 let activeInputId = "diktafoon-text";
 let mediaRecorder = null;
 let mediaStream = null;
+let stopRecordingShouldReleaseStream = false;
 /** Extra mic stream used only for the waveform when dictating via Web Speech (no MediaRecorder audio). */
 let vizMeterStream = null;
 let audioChunks = [];
@@ -565,6 +566,16 @@ function setup() {
   knockWhiteBackgroundFromPartnerLogo();
   bindAdminStatsGesture();
   initAnalytics();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && recording) {
+      stopRecording();
+    }
+  });
+  window.addEventListener("blur", () => {
+    if (recording) {
+      stopRecording();
+    }
+  });
   setReady();
 }
 
@@ -2181,12 +2192,14 @@ function stopRecording() {
     iosBrowserSpeechSession = false;
     setRecorderButtonState(false);
     setReady();
+    releaseRecordingStream();
     debug("stop pressed during pending start");
     return;
   }
   if (!recording) {
     setRecorderButtonState(false);
     setReady();
+    releaseRecordingStream();
     debug("stop pressed while idle; UI reset");
     return;
   }
@@ -2200,17 +2213,32 @@ function stopRecording() {
       setRecorderButtonState(false);
       setReady();
     }
+    releaseRecordingStream();
     return;
   }
   recording = false;
   setRecorderButtonState(false);
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
+    stopRecordingShouldReleaseStream = true;
     debug("recording stop requested");
     mediaRecorder.stop();
   } else {
     debug("recording stop fallback");
     setReady();
+    releaseRecordingStream();
   }
+}
+
+function releaseRecordingStream() {
+  if (mediaStream) {
+    try {
+      mediaStream.getTracks().forEach((track) => track.stop());
+    } catch (_error) {
+      /* ignore */
+    }
+    mediaStream = null;
+  }
+  mediaRecorder = null;
 }
 
 function flushSpeechSessionToInput() {
@@ -2626,6 +2654,10 @@ async function ensureRecorder() {
       try {
         await job;
       } finally {
+        if (stopRecordingShouldReleaseStream) {
+          stopRecordingShouldReleaseStream = false;
+          releaseRecordingStream();
+        }
         setReady();
       }
     };
