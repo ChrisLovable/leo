@@ -843,6 +843,11 @@ function sanitizeTranscriptionText(input) {
 
 async function normalizeSpokenNumbers(text, language) {
   if (!process.env.OPENAI_API_KEY) return text;
+  const original = String(text || "");
+  // Avoid truncation risk on long transcripts from model output limits.
+  if (original.length > 1200) {
+    return original;
+  }
   const lang = language === "en" ? "English" : "Afrikaans";
   try {
     const controller = new AbortController();
@@ -880,9 +885,15 @@ async function normalizeSpokenNumbers(text, language) {
     clearTimeout(timeout);
     if (!response.ok) return text;
     const data = await response.json();
-    return data?.choices?.[0]?.message?.content?.trim() || text;
+    const normalized = String(data?.choices?.[0]?.message?.content?.trim() || "");
+    if (!normalized) return original;
+    // Safety valve: if model returns suspiciously short text, keep full original transcript.
+    if (normalized.length < Math.max(80, Math.floor(original.length * 0.6))) {
+      return original;
+    }
+    return normalized;
   } catch {
-    return text;
+    return original;
   }
 }
 

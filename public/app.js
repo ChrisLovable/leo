@@ -175,6 +175,13 @@ const MESSAGES = {
     outlookPopupBlocked: "Pop-up geblokkeer — laat toe vir Outlook-aanmelding",
   },
   en: {
+    writingEmail: "Writing email...",
+    emailReady: "Email ready",
+    writingWhatsapp: "Writing WhatsApp...",
+    whatsappReady: "WhatsApp ready",
+    writingLetter: "Writing letter...",
+    letterReady: "Letter ready",
+    addTextFirst: "Add text first",
     btnWhatsapp: "Copy to WhatsApp",
     whatsappOpened: "WhatsApp opened",
     whatsappFallback: "WhatsApp not available, text copied",
@@ -1805,16 +1812,18 @@ function bindAiButtons() {
       btn.disabled = true;
       btn.classList.add("is-latched");
     }
-    setBusy(t("writingEmail"));
+    const mapped = type === "whatsapp" ? "whatsapp" : type === "brief" ? "letter" : "email";
+    const busyKey = mapped === "whatsapp" ? "writingWhatsapp" : mapped === "letter" ? "writingLetter" : "writingEmail";
+    const readyKey = mapped === "whatsapp" ? "whatsappReady" : mapped === "letter" ? "letterReady" : "emailReady";
+    setBusy(t(busyKey));
     try {
-      const mapped = type === "whatsapp" ? "whatsapp" : type === "brief" ? "letter" : "email";
       documentRaterDiktafoonInput = source;
       documentRaterDiktafoonFormat = mapped;
       const out = await writeEmailFromText(source, language, mapped);
       setInputValue("diktafoon-text", out);
       markDiktafoonAiOutputForTts();
       startDiktafoonShareLogoPulse();
-      showToast(t("emailReady"));
+      showToast(t(readyKey));
     } catch (error) {
       showToast(error.message);
     } finally {
@@ -2953,25 +2962,14 @@ function autoGrowTextarea(area) {
   const baseFont = Number(area.dataset.baseFontSize) || 18;
   const maxH = getResolvedMaxHeightPx(area);
   const minH = getResolvedMinHeightPx(area);
-  let size = baseFont;
-  area.style.fontSize = `${size}px`;
-  /* Stay at min height first; shrink font down to TEXTAREA_FIT_MIN_FONT_PX while content overflows. */
-  area.style.height = `${minH}px`;
-  while (area.scrollHeight > area.clientHeight + 1 && size > TEXTAREA_FIT_MIN_FONT_PX) {
-    size -= 1;
-    area.style.fontSize = `${size}px`;
+  // Keep a readable, stable font size; long content should scroll instead of shrinking text.
+  area.style.fontSize = `${baseFont}px`;
+  area.style.height = "auto";
+  let targetH = Math.max(area.scrollHeight, minH);
+  if (Number.isFinite(maxH)) {
+    targetH = Math.min(targetH, maxH);
   }
-  /* Only after min font, grow height (capped by max-height). */
-  if (area.scrollHeight > area.clientHeight + 1) {
-    area.style.height = "auto";
-    let targetH = Math.max(area.scrollHeight, minH);
-    if (Number.isFinite(maxH)) {
-      targetH = Math.min(targetH, maxH);
-    }
-    area.style.height = `${targetH}px`;
-  } else {
-    area.style.height = `${minH}px`;
-  }
+  area.style.height = `${targetH}px`;
 }
 
 function autoGrowAll() {
