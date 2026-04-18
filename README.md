@@ -1,11 +1,11 @@
-# Afrikaans Dikteer
+# Leo
 
-Simple mobile-first Afrikaans/English dictation app using ElevenLabs STT, plus OpenAI tools for email writing and answers.
+Mobile-first dictation and AI writing assistant (multi-language), using browser speech recognition and/or ElevenLabs STT, plus OpenAI for layouts like email, WhatsApp, and letter.
 
 ## What It Does
 
-- Three tabs:
-  - `Diktafoon` for plain dictation
+- Three tabs (legacy harness):
+  - `Leo` plain dictation flow
   - `Epos` for dictation + "Skryf epos"
   - `Antwoord` for context + question + AI answer + refine
 - Large buttons and large text for quick use on cellphone.

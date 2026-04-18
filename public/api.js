@@ -4,6 +4,7 @@ export async function transcribeAudio(audioBlob, dictateLang = "af") {
     method: "POST",
     headers: {
       "Content-Type": audioBlob.type || "audio/webm",
+      "X-Leo-Lang": lang,
       "X-Dikta-Lang": lang,
     },
     body: audioBlob,
@@ -28,12 +29,30 @@ export async function refineAnswer(answerText, language) {
   return runAiEndpoint("/api/ai/refine", { answerText, language });
 }
 
+/** Refine existing AI output using extra user instructions (same output language). */
+export async function refineWithInstructions(currentText, instructions, language, format = "prose") {
+  return runAiEndpoint("/api/ai/refine-with-instructions", {
+    currentText,
+    instructions,
+    language,
+    format,
+  });
+}
+
 export async function rewriteMyWordsText(text, language) {
   return runAiEndpoint("/api/ai/rewrite-my-words", { text, language });
 }
 
-export async function rewriteBestChoiceText(text, language) {
-  return runAiEndpoint("/api/ai/rewrite-best-choice", { text, language });
+export async function rewriteBestChoiceText(text, languageOrOptions) {
+  if (languageOrOptions && typeof languageOrOptions === "object") {
+    return runAiEndpoint("/api/ai/rewrite-best-choice", {
+      text,
+      inputLanguage: languageOrOptions.inputLanguage,
+      outputLanguage: languageOrOptions.outputLanguage,
+      language: languageOrOptions.language || languageOrOptions.outputLanguage || "af",
+    });
+  }
+  return runAiEndpoint("/api/ai/rewrite-best-choice", { text, language: languageOrOptions });
 }
 
 async function runAiEndpoint(url, payload) {

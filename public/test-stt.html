@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="af">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>STT Vergelyking</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0a0a0a; color: #eee; font-family: sans-serif; padding: 1.5rem; max-width: 700px; margin: 0 auto; }
+    h1 { color: #D4AF37; margin-bottom: 0.25rem; font-size: 1.3rem; }
+    .sub { color: #888; font-size: 0.82rem; margin-bottom: 1.5rem; }
+    .controls { display: flex; gap: 12px; margin-bottom: 1rem; flex-wrap: wrap; align-items: center; }
+    button { padding: 12px 24px; border-radius: 12px; border: 1px solid #D4AF37; background: linear-gradient(180deg,#3d8c3d 0%,#2d6a2d 55%,#1a3f1a 100%); color:#fff; font-size:1rem; font-weight:700; cursor:pointer; min-width:140px; }
+    button:disabled { opacity:0.4; cursor:not-allowed; }
+    button.rec { background: linear-gradient(180deg,#8c3d3d 0%,#6a2d2d 55%,#3f1a1a 100%); border-color:#f55; }
+    .status { font-size:0.9rem; color:#D4AF37; padding:8px 0; }
+    select { padding:10px; background:#1a1a1a; border:1px solid #333; color:#eee; border-radius:8px; font-size:0.9rem; }
+    .results { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:1rem; }
+    .box { background:#111; border:1px solid #2a2a2a; border-radius:12px; padding:1rem; }
+    .box h3 { font-size:0.85rem; color:#D4AF37; margin-bottom:0.5rem; display:flex; justify-content:space-between; }
+    .txt { min-height:80px; font-size:1rem; line-height:1.6; white-space:pre-wrap; word-break:break-word; }
+    .txt.empty { color:#444; font-style:italic; }
+    .txt.err { color:#f55; }
+    .debug { margin-top:1rem; background:#111; border:1px solid #222; border-radius:8px; padding:0.75rem; font-size:0.75rem; color:#666; font-family:monospace; }
+    canvas { width:100%; height:50px; background:#0a0a0a; border-radius:8px; border:1px solid #1e1e1e; margin-bottom:1rem; display:block; }
+    .hist { margin-top:2rem; border-top:1px solid #222; padding-top:1rem; }
+    .hist h2 { font-size:1rem; color:#888; margin-bottom:0.75rem; }
+    .hi { background:#111; border:1px solid #1e1e1e; border-radius:8px; padding:0.75rem; margin-bottom:0.75rem; font-size:0.85rem; }
+    .hi-h { color:#666; font-size:0.75rem; margin-bottom:0.4rem; }
+    .hi-r { display:grid; grid-template-columns:80px 1fr; gap:6px; margin-bottom:4px; }
+    .hi-l { color:#D4AF37; font-weight:700; }
+    @media(max-width:500px){.results{grid-template-columns:1fr;}}
+  </style>
+</head>
+<body>
+  <h1>🎙️ STT Vergelyking <span style="color:#666;font-size:0.7rem;">v3</span></h1>
+  <p class="sub">Google STT vs ElevenLabs Scribe v2 — praat dieselfde sin en vergelyk</p>
+  <canvas id="viz"></canvas>
+  <div class="controls">
+    <select id="lang"><option value="af">Afrikaans</option><option value="en">English</option></select>
+    <button id="rbtn">🎙️ Begin opname</button>
+    <div class="status" id="status">Gereed</div>
+  </div>
+  <div class="results">
+    <div class="box">
+      <h3><span>Google STT</span><span id="gms" style="color:#666;font-weight:400;"></span></h3>
+      <div class="txt empty" id="gtxt">Wag vir opname...</div>
+    </div>
+    <div class="box">
+      <h3><span>ElevenLabs Scribe v2</span><span id="sms" style="color:#666;font-weight:400;"></span></h3>
+      <div class="txt empty" id="stxt">Wag vir opname...</div>
+    </div>
+  </div>
+  <div class="debug" id="dbg">Debug: gereed</div>
+  <div class="hist" id="hsec" style="display:none;">
+    <h2>Geskiedenis</h2>
+    <div id="hlist"></div>
+  </div>
+
+<script>
+const rbtn = document.getElementById('rbtn');
+const statusEl = document.getElementById('status');
+const gtxt = document.getElementById('gtxt');
+const stxt = document.getElementById('stxt');
+const gms = document.getElementById('gms');
+const sms = document.getElementById('sms');
+const dbg = document.getElementById('dbg');
+const lang = document.getElementById('lang');
+const canvas = document.getElementById('viz');
+const ctx2d = canvas.getContext('2d');
+const hist = [];
+
+let recording = false;
+let stream = null;
+let mr = null;
+let chunks = [];
+let animF = null;
+let audioCtx = null;
+let analyser = null;
+
+function log(msg) {
+  console.log(msg);
+  dbg.textContent = 'Debug: ' + msg;
+}
+
+function startViz(s) {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 512;
+  audioCtx.createMediaStreamSource(s).connect(analyser);
+  const data = new Uint8Array(analyser.fftSize);
+  const W = canvas.offsetWidth * devicePixelRatio;
+  const H = canvas.offsetHeight * devicePixelRatio;
+  canvas.width = W; canvas.height = H;
+  function draw() {
+    animF = requestAnimationFrame(draw);
+    analyser.getByteTimeDomainData(data);
+    ctx2d.fillStyle = '#0a0a0a';
+    ctx2d.fillRect(0,0,W,H);
+    ctx2d.strokeStyle = '#4ade80';
+    ctx2d.lineWidth = 2;
+    ctx2d.beginPath();
+    for (let i=0; i<data.length; i++) {
+      const x = (i/data.length)*W;
+      const y = (data[i]/128)*(H/2);
+      i===0 ? ctx2d.moveTo(x,y) : ctx2d.lineTo(x,y);
+    }
+    ctx2d.stroke();
+  }
+  draw();
+}
+
+function stopViz() {
+  if (animF) cancelAnimationFrame(animF);
+  if (audioCtx) audioCtx.close();
+  audioCtx = null; analyser = null;
+  ctx2d.clearRect(0,0,canvas.width,canvas.height);
+}
+
+async function startRec() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    log('mic granted, stream tracks: ' + stream.getAudioTracks().length);
+  } catch(e) {
+    log('mic error: ' + e.message);
+    return;
+  }
+
+  // Force webm on Chrome desktop for reliable chunks
+  let mimeType = '';
+  const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+  for (const m of preferred) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) {
+      mimeType = m;
+      break;
+    }
+  }
+  log('using mime: ' + (mimeType || 'default'));
+
+  chunks = [];
+  try {
+    mr = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  } catch(e) {
+    log('MediaRecorder error: ' + e.message);
+    stream.getTracks().forEach(t=>t.stop());
+    return;
+  }
+
+  mr.ondataavailable = (e) => {
+    log('chunk: ' + e.data.size + ' bytes');
+    if (e.data && e.data.size > 0) chunks.push(e.data);
+  };
+
+  mr.onstop = async () => {
+    log('stopped, total chunks: ' + chunks.length + ', sizes: ' + chunks.map(c=>c.size).join(','));
+    stream.getTracks().forEach(t=>t.stop());
+    const actualMime = mr.mimeType || mimeType || 'audio/webm';
+    const blob = new Blob(chunks, { type: actualMime });
+    log('blob: ' + blob.size + ' bytes, type: ' + blob.type);
+    await sendBlob(blob, actualMime);
+    rbtn.disabled = false;
+  };
+
+  mr.start(100); // fire every 100ms — guaranteed chunks on all browsers
+  log('MediaRecorder started with timeslice=100ms');
+  startViz(stream);
+  recording = true;
+  rbtn.textContent = '⏹ Stop opname';
+  rbtn.classList.add('rec');
+  statusEl.textContent = 'Besig om op te neem...';
+}
+
+function stopRec() {
+  recording = false;
+  rbtn.textContent = '🎙️ Begin opname';
+  rbtn.classList.remove('rec');
+  rbtn.disabled = true;
+  statusEl.textContent = 'Transkribeer...';
+  stopViz();
+  if (mr && mr.state !== 'inactive') mr.stop();
+}
+
+async function sendBlob(blob, mimeType) {
+  gtxt.textContent = 'Wag...'; gtxt.className = 'txt empty';
+  stxt.textContent = 'Wag...'; stxt.className = 'txt empty';
+  gms.textContent = ''; sms.textContent = '';
+
+  try {
+    const r = await fetch('/api/transcribe-compare', {
+      method: 'POST',
+      headers: { 'Content-Type': mimeType, 'X-Leo-Lang': lang.value, 'X-Dikta-Lang': lang.value },
+      body: blob,
+    });
+    const data = await r.json();
+    log('response: ' + JSON.stringify(data).slice(0, 100));
+
+    if (!r.ok) {
+      gtxt.textContent = data.error || 'Fout'; gtxt.className = 'txt err';
+      stxt.textContent = data.error || 'Fout'; stxt.className = 'txt err';
+      statusEl.textContent = 'Fout: ' + (data.error || r.status);
+      return;
+    }
+
+    const g = data.google?.text || '';
+    const s = data.scribeV2?.text || '';
+    gtxt.textContent = g || '(leeg)'; gtxt.className = g ? 'txt' : 'txt empty';
+    stxt.textContent = s || '(leeg)'; stxt.className = s ? 'txt' : 'txt empty';
+    gms.textContent = data.google?.ms ? data.google.ms + 'ms' : '';
+    sms.textContent = data.scribeV2?.ms ? data.scribeV2.ms + 'ms' : '';
+    statusEl.textContent = 'Klaar — ' + (blob.size/1024).toFixed(0) + 'KB';
+
+    hist.unshift({ time: new Date().toLocaleTimeString(), lang: lang.value, google: g, scribe: s, bytes: blob.size });
+    renderHist();
+  } catch(e) {
+    statusEl.textContent = 'Fout: ' + e.message;
+    gtxt.textContent = e.message; gtxt.className = 'txt err';
+    stxt.textContent = e.message; stxt.className = 'txt err';
+  }
+}
+
+function renderHist() {
+  if (!hist.length) { document.getElementById('hsec').style.display='none'; return; }
+  document.getElementById('hsec').style.display='block';
+  document.getElementById('hlist').innerHTML = hist.map((e,i)=>`
+    <div class="hi">
+      <div class="hi-h">#${hist.length-i} — ${e.time} — ${e.lang.toUpperCase()} — ${(e.bytes/1024).toFixed(0)}KB</div>
+      <div class="hi-r"><span class="hi-l">Google:</span><span>${e.google||'(leeg)'}</span></div>
+      <div class="hi-r"><span class="hi-l">Scribe:</span><span>${e.scribe||'(leeg)'}</span></div>
+    </div>`).join('');
+}
+
+rbtn.addEventListener('click', () => {
+  if (recording) stopRec(); else startRec();
+});
+</script>
+</body>
+</html>

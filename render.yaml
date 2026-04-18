@@ -1,8 +1,10 @@
 # Render Blueprint: https://render.com/docs/blueprint-spec
-# After connect: set ELEVENLABS_API_KEY, OPENAI_API_KEY, and optionally GA_MEASUREMENT_ID in the dashboard (sync: false).
+# 1) Push this repo to GitHub (e.g. github.com/you/leo).
+# 2) Render → New → Blueprint → select repo, or New → Web Service and point at this repo.
+# 3) In the dashboard, add every secret below (Environment) — never commit .env to git.
 services:
   - type: web
-    name: phonedictator
+    name: leo
     runtime: node
     plan: free
     buildCommand: npm install
@@ -11,9 +13,29 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
-      - key: ELEVENLABS_API_KEY
-        sync: false
+      - key: NODE_ENV
+        value: production
+      # Required for AI rewrite / email / WhatsApp / letter flows:
       - key: OPENAI_API_KEY
         sync: false
+      # Optional STT / TTS / extras (set only what you use):
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: GOOGLE_STT_API_KEY
+        sync: false
+      - key: GOOGLE_TTS_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - key: GA_MEASUREMENT_ID
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: MICROSOFT_CLIENT_ID
+        sync: false
+      - key: MICROSOFT_CLIENT_SECRET
+        sync: false
+      - key: MICROSOFT_REDIRECT_URI_PROD
         sync: false

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
-<title>Dikta-Tor — WhatsApp Test Harness</title>
+<title>Leo — WhatsApp Test Harness</title>
 <style>
   :root {
     --gold: #D4AF37;
@@ -299,7 +299,7 @@ function downloadResults() {
   const json = JSON.stringify(output, null, 2);
   const a = document.createElement('a');
   a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(json);
-  a.download = 'dikta-tor-whatsapp-' + version + '.json';
+  a.download = 'leo-whatsapp-' + version + '.json';
   a.click();
 }
 

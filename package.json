@@ -1,7 +1,7 @@
 {
-  "name": "phonedictator",
+  "name": "leo",
   "version": "1.0.0",
-  "description": "Lightweight Afrikaans speech-to-text web app (`af-ZA`) built for fast deployment and real-device testing.",
+  "description": "Leo — voice dictation and AI writing assistant (multi-language, deployable Node + static web app).",
   "main": "server.js",
   "engines": {
     "node": ">=18"

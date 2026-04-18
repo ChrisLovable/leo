@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Dikta-Tor — WhatsApp Toetsstel</title>
+<title>Leo — WhatsApp Toetsstel</title>
 <style>
   :root {
     --gold: #D4AF37;
@@ -238,7 +238,7 @@ function downloadResults() {
   }));
   const a = document.createElement('a');
   a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(out, null, 2));
-  a.download = 'dikta-tor-whatsapp-' + v + '.json';
+  a.download = 'leo-whatsapp-' + v + '.json';
   a.click();
 }
 

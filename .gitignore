@@ -5,3 +5,5 @@ Thumbs.db
 node_modules/
 dist/
 coverage/
+# Accidental nested git bundle — do not push to GitHub
+dikta-tor.git/

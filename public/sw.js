@@ -1,4 +1,4 @@
-const CACHE_NAME = "dikta-tor-shell-v91";
+const CACHE_NAME = "leo-shell-v2";
 const APP_SHELL = [
   "/",
   "/index.html",

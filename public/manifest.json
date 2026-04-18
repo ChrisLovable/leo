@@ -1,9 +1,11 @@
 {
-  "name": "Dikta-Tor",
-  "short_name": "Dikta-Tor",
+  "id": "/",
+  "name": "Leo",
+  "short_name": "Leo",
   "description": "Afrikaanse spraak-na-teks dikteertoepassing",
   "lang": "af",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#000000",

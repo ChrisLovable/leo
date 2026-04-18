@@ -76,7 +76,7 @@ function outlookPopupOAuthDoneHtml(parentOrigin, accessToken) {
   var origin = ${originLit};
   try {
     if (window.opener && !window.opener.closed) {
-      window.opener.postMessage({ type: "dikta_outlook_token", access_token: ${tokenLit} }, origin);
+      window.opener.postMessage({ type: "leo_outlook_token", access_token: ${tokenLit} }, origin);
     }
   } catch (e) {}
   window.close();
@@ -92,7 +92,7 @@ function outlookPopupOAuthErrorHtml(parentOrigin, errorMessage) {
   var origin = ${originLit};
   try {
     if (window.opener && !window.opener.closed) {
-      window.opener.postMessage({ type: "dikta_outlook_oauth_error", error: ${errLit} }, origin);
+      window.opener.postMessage({ type: "leo_outlook_oauth_error", error: ${errLit} }, origin);
     }
   } catch (e) {}
   window.close();
@@ -107,17 +107,17 @@ app.set("trust proxy", 1); // Render sits behind a proxy — required for accura
 
 // Crash safety — prevent a single unhandled error from killing the process
 process.on("uncaughtException", (err) => {
-  console.error("[dikta-tor] uncaughtException:", err?.message || err);
+  console.error("[leo] uncaughtException:", err?.message || err);
 });
 process.on("unhandledRejection", (reason) => {
-  console.error("[dikta-tor] unhandledRejection:", reason?.message || reason);
+  console.error("[leo] unhandledRejection:", reason?.message || reason);
 });
 
 // Graceful shutdown — finish in-flight requests before Render kills the process
 process.on("SIGTERM", () => {
-  console.log("[dikta-tor] SIGTERM received — shutting down gracefully");
+  console.log("[leo] SIGTERM received — shutting down gracefully");
   server.close(() => {
-    console.log("[dikta-tor] Server closed");
+    console.log("[leo] Server closed");
     process.exit(0);
   });
   setTimeout(() => process.exit(1), 10000); // force exit after 10s
@@ -289,7 +289,7 @@ const rateLimitJson = (windowMs, max) => rateLimit({
 });
 const generalApiLimiter = rateLimitJson(15 * 60 * 1000, 100);
 const transcribeLimiter = rateLimitJson(10 * 60 * 1000, 20);
-const aiLimiter         = rateLimitJson(10 * 60 * 1000, 30);
+const aiLimiter         = rateLimitJson(10 * 60 * 1000, 120);
 const feedbackLimiter   = rateLimitJson(60 * 60 * 1000, 5);
 const ttsLimiter        = rateLimitJson(10 * 60 * 1000, 20);
 app.use("/api/", generalApiLimiter);
@@ -464,7 +464,7 @@ app.get("/api/outlook/callback", async (req, res) => {
   try { localStorage.setItem("outlook_token", ${tokenLiteral}); } catch (e) {}
   window.location.replace("/?outlook=1");
 })();
-</script><p style="font-family:sans-serif">Gaan terug na Dikta-Tor…</p></body></html>`;
+</script><p style="font-family:sans-serif">Gaan terug na Leo…</p></body></html>`;
   return res.type("html").send(html);
 });
 
@@ -604,7 +604,7 @@ app.post("/api/feedback", async (req, res) => {
 function getFreeformFeedbackFormatPrompt(language) {
   if (language === "af") {
     return [
-      "Jy kry rou gebruiker-terugvoer oor die Dikta-Tor web-toepassing.",
+      "Jy kry rou gebruiker-terugvoer oor die Leo web-toepassing.",
       "Herskryf dit vir 'n ontwikkelaar-inboks: duidelik, bondig, vriendelike leesbare vorm; gebruik kort paragrawe waar dit help.",
       "Behou presies dieselfde betekenis en feite; moenie uitbrei, raai of nuwe menings byvoeg nie.",
       "Behou die taal van die inset (gewoonlik Afrikaans).",
@@ -613,7 +613,7 @@ function getFreeformFeedbackFormatPrompt(language) {
     ].join(" ");
   }
   return [
-    "You receive raw user feedback about the Dikta-Tor web app.",
+    "You receive raw user feedback about the Leo web app.",
     "Rewrite it for a developer inbox: clear, concise, readable; short paragraphs where helpful.",
     "Preserve meaning and facts exactly; do not expand, guess, or add opinions.",
     "Keep the language of the input.",
@@ -648,7 +648,7 @@ app.post("/api/feedback/freeform", async (req, res) => {
       } catch (err) {
         console.log(
           JSON.stringify({
-            diktaTor: "freeform_format_failed",
+            leo: "freeform_format_failed",
             message: String(err?.message || err),
           }),
         );
@@ -697,7 +697,7 @@ app.post("/api/transcribe", async (req, res) => {
       return res.status(400).json({ error: "Opname te kort of te stil." });
     }
 
-    const langHint = String(req.header("x-dikta-lang") || "af").toLowerCase();
+    const langHint = String(req.header("x-leo-lang") || req.header("x-dikta-lang") || "af").toLowerCase();
     const whisperLang = langHint === "en" ? "en" : "af";
     const googleLangCode = whisperLang === "en" ? "en-ZA" : "af-ZA";
     let text;
@@ -723,7 +723,7 @@ app.post("/api/transcribe", async (req, res) => {
         }
         console.warn(
           JSON.stringify({
-            diktaTor: "stt_primary_failed_fallback",
+            leo: "stt_primary_failed_fallback",
             primary: "elevenlabs_scribe_v2",
             reason: reason.slice(0, 280),
           }),
@@ -755,7 +755,7 @@ app.post("/api/transcribe", async (req, res) => {
     }
     console.log(
       JSON.stringify({
-        diktaTor: sttEngine,
+        leo: sttEngine,
         audioBytes: audioBuffer.length,
         mimeType,
       }),
@@ -775,7 +775,7 @@ app.post("/api/transcribe-compare", async (req, res) => {
   if (!audioBuffer || !audioBuffer.length) {
     return res.status(400).json({ error: "No audio received." });
   }
-  const langHint = String(req.header("x-dikta-lang") || "af").toLowerCase();
+  const langHint = String(req.header("x-leo-lang") || req.header("x-dikta-lang") || "af").toLowerCase();
   const googleLang = langHint === "en" ? "en-ZA" : "af-ZA";
   const elLang = langHint === "en" ? "en" : "af";
 
@@ -905,7 +905,7 @@ function resolveGoogleTtsVoiceName(languageCode) {
     if (/neural2/i.test(raw)) {
       console.warn(
         JSON.stringify({
-          diktaTor: "google_tts_voice_en_invalid",
+          leo: "google_tts_voice_en_invalid",
           requested: raw,
           using: "en-ZA-Wavenet-A",
           hint: "Remove GOOGLE_TTS_VOICE_EN or set en-ZA-Wavenet-A / en-ZA-Standard-A",
@@ -1110,20 +1110,33 @@ function preprocessWhatsappInput(text) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+/** Strip standalone Hey/Hi only from the WhatsApp message body, not from To:/Aan: headers. */
+function stripWhatsappStandaloneGreeting(result) {
+  let r = String(result || "")
+    .replace(/[\u200B-\u200D\uFEFF\u2060\u00A0\uFFFD]/g, "")
+    .trim();
+  const m = r.match(/(^|\n)(Message|Boodskap):\s*/i);
+  if (m && m.index != null) {
+    const cut = m.index + m[0].length;
+    const prefix = r.slice(0, cut);
+    let body = r.slice(cut);
+    body = body.replace(/^(Hey|Hallo|Hi|Howzit|Heyi|Hé)[^a-zA-Z]*/i, "");
+    body = body.trim();
+    if (body) body = body.charAt(0).toUpperCase() + body.slice(1);
+    r = prefix + body;
+    return r.charAt(0).toUpperCase() + r.slice(1);
+  }
+  r = r.replace(/^(Hey|Hallo|Hi|Howzit|Heyi|Hé)[^a-zA-Z]*/i, "").trim();
+  if (!r) return r;
+  return r.charAt(0).toUpperCase() + r.slice(1);
+}
+
 async function openAiWhatsappFromNotes(text, language, routeKeyForStats) {
   const systemPrompt = getEmailSystemPrompt(language, "whatsapp");
   const userPrompt = `Raw notes/input:\n${preprocessWhatsappInput(text)}`;
   let result = await runOpenAi(systemPrompt, userPrompt, routeKeyForStats);
   if (result == null) return result;
-  result = String(result);
-  // Strip all invisible/zero-width chars and BOM first
-  result = result.replace(/[\u200B-\u200D\uFEFF\u2060\u00A0\uFFFD]/g, '');
-  result = result.trim();
-  // Hard strip any greeting at start - no conditions, no name protection
-  result = result.replace(/^(Hey|Hallo|Hi|Howzit|Heyi|Hé)[^a-zA-Z]*/i, '');
-  result = result.trim();
-  result = result.charAt(0).toUpperCase() + result.slice(1);
-  return result;
+  return stripWhatsappStandaloneGreeting(result);
 }
 
 app.post("/api/ai/email", async (req, res) => {
@@ -1265,14 +1278,18 @@ app.post("/api/ai/rewrite-my-words", async (req, res) => {
 
 app.post("/api/ai/rewrite-best-choice", async (req, res) => {
   try {
-    const { text, language = "af" } = req.body || {};
-    const normalizedLanguage = normalizeAppLanguage(language);
+    const { text, language = "af", inputLanguage, outputLanguage } = req.body || {};
+    const inLang = normalizeAppLanguage(inputLanguage || language);
+    const outLang = normalizeAppLanguage(outputLanguage || language);
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
-    const systemPrompt = getRewriteBestChoicePrompt(normalizedLanguage);
-    const userPrompt = `Received text:\n${text}`;
-    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_rewrite_best_choice");
+    const modeHint = isComposeCommand(text) ? "COMPOSE" : "REWRITE";
+    const styleHint = detectRewriteStyle(text);
+    const systemPrompt = getBestChoicePrompt(inLang, outLang, styleHint);
+    const userPrompt = `Mode hint: ${modeHint}\nStyle hint: ${styleHint}\nInput:\n${text}`;
+    let responseText = await runOpenAi(systemPrompt, userPrompt, "ai_rewrite_best_choice");
+    responseText = await enforceOutputLanguage(responseText, outLang, "ai_rewrite_best_choice", inLang);
     return res.json({ text: responseText });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Best-choice rewrite failed." });
@@ -1639,8 +1656,10 @@ function getResponseLanguageInstruction(language) {
 
 function normalizeAppLanguage(language) {
   const raw = String(language ?? "af").trim().toLowerCase();
-  if (raw === "en" || raw === "english") return "en";
-  if (raw === "af" || raw === "afrikaans" || raw === "afr") return "af";
+  const supported = new Set(["af", "en", "xh", "zu", "nso", "st"]);
+  if (supported.has(raw)) return raw;
+  if (raw === "english") return "en";
+  if (raw === "afrikaans" || raw === "afr") return "af";
   return "af";
 }
 
@@ -1652,23 +1671,47 @@ function looksMostlyEnglish(text) {
   return enHits >= 3 && enHits > afHits + 1;
 }
 
-async function enforceOutputLanguage(text, language, routeKeyForStats = null) {
+async function enforceOutputLanguage(text, language, routeKeyForStats = null, inputLanguage = null) {
   const out = String(text || "").trim();
   if (!out) return out;
   const lang = normalizeAppLanguage(language);
-  if (lang !== "af") return out;
-  if (!looksMostlyEnglish(out)) return out;
+  const targetLanguageName = langName(lang);
+  if (!targetLanguageName) return out;
 
-  const systemPrompt = [
-    "You are a strict language conversion assistant.",
-    "Rewrite the provided text into natural Afrikaans.",
-    "Preserve intent, facts, structure, names, dates and numeric values.",
-    "Do not add new content.",
-    "Return only the converted final text.",
-  ].join(" ");
-  const userPrompt = `Convert this text to Afrikaans exactly, preserving format:\n\n${out}`;
+  const inLang = inputLanguage != null ? normalizeAppLanguage(inputLanguage) : null;
+  if (inLang != null && inLang === lang) {
+    return out;
+  }
+
+  let systemPrompt;
+  let userPrompt;
+  if (inLang != null && inLang !== lang) {
+    systemPrompt = [
+      "You are an expert translator for South African official languages.",
+      `TARGET OUTPUT LANGUAGE: ${targetLanguageName}.`,
+      "The input may be entirely or partly in another language.",
+      "Rules (non-negotiable):",
+      `- Every sentence of the output must be written in ${targetLanguageName} only.`,
+      "- Do not leave paragraphs in Afrikaans, English, or any language other than the target.",
+      "- Keep proper names, brand names, email addresses, phone numbers, and URLs unchanged.",
+      "- Preserve email or letter structure (To, Subject, greeting, body, closing) if present.",
+      "- Preserve meaning; do not drop facts.",
+      "Return only the final text. No preamble or markdown.",
+    ].join(" ");
+    userPrompt = `Translate the following into ${targetLanguageName}:\n\n${out}`;
+  } else {
+    systemPrompt = [
+      "You are a strict language conversion assistant.",
+      `Rewrite the provided text into natural ${targetLanguageName}.`,
+      "Preserve intent, facts, structure, names, dates and numeric values.",
+      "Do not add new content.",
+      "Keep recipient names, emails, phone numbers, and URLs exactly unchanged.",
+      "Return only the converted final text.",
+    ].join(" ");
+    userPrompt = `Convert this text to ${targetLanguageName} exactly, preserving format:\n\n${out}`;
+  }
   try {
-    const rewritten = await runOpenAi(systemPrompt, userPrompt, routeKeyForStats);
+    const rewritten = await runOpenAi(systemPrompt, userPrompt, routeKeyForStats, 0.15);
     return String(rewritten || "").trim() || out;
   } catch {
     return out;
@@ -1687,14 +1730,27 @@ function getEmailSystemPrompt(language, type = "email") {
       "Your job: interpret what they want to communicate and write it as",
       "a natural, warm, conversational message ready to send.",
       "",
+      "MANDATORY OUTPUT SKELETON (exact labels, no text before the first line):",
+      ...(language === "en"
+        ? [
+            "To: [recipient name or [Recipient] if unknown]",
+            "Message:",
+            "[Short natural message — preserve meaning exactly; no invented facts.]",
+          ]
+        : [
+            "Aan: [ontvanger se naam of [Ontvanger] as onbekend]",
+            "Boodskap:",
+            "[Kort natuurlike boodskap — behou betekenis presies; geen verdigte feite nie.]",
+          ]),
+      "",
       "LANGUAGE RULE — NON-NEGOTIABLE:",
       `- Write ONLY in ${langLabel}. language parameter = '${language}'.`,
       "- NEVER translate input to another language.",
       "- 'sê net dankie' with language='af' → 'Dankie!' NOT 'Thank you!'",
       "",
-      "NO GREETING RULE:",
-      "- Never start with Hey, Hallo, Hi, Howzit or any standalone greeting.",
-      "- If a recipient is named, start with their name + comma: 'Jan, ...'",
+      "NO GREETING RULE (applies inside the Message/Boodskap body only):",
+      "- Never start the message body with Hey, Hallo, Hi, Howzit or any standalone greeting.",
+      "- If a recipient is named, start the body with their name + comma: 'Jan, ...'",
       "- Never write 'Hey Jan' — only ever 'Jan, ...'",
       "",
       "META-INSTRUCTION STRIPPING — CRITICAL:",
@@ -1782,7 +1838,7 @@ function getEmailSystemPrompt(language, type = "email") {
       "- Good news: let warmth show naturally.",
       "- Direct content: pass through cleanly, minimal expansion.",
       "",
-      "OUTPUT: Return only the message text. No explanation, no markdown, no quotes.",
+      "OUTPUT: Return only the To/Aan + Message/Boodskap block. No explanation, no markdown, no quotes, no email subject lines.",
     ].join("\n");
   }
 
@@ -1806,12 +1862,20 @@ function getEmailSystemPrompt(language, type = "email") {
       "You are a senior writing assistant for formal letters.",
       languageRule,
       "Write a formal letter (not an email).",
-      "Include these placeholders:",
-      "[Date]",
+      "Use this structure in order (omit a line only if truly not applicable; use placeholders when unknown):",
+      "[Date] — use a placeholder if no date was given.",
+      "[Recipient name or company]",
       "[Address]",
-      "Use a formal salutation and closing.",
-      "More structured than an email.",
-      "Do not invent facts not present in the input; use neutral phrasing when details are missing.",
+      "Subject: [only if appropriate from the content; otherwise omit this entire line]",
+      "",
+      "Dear [Recipient / Sir / Madam],",
+      "",
+      "[Full letter body in polished formal paragraphs.]",
+      "",
+      "Yours sincerely,",
+      "[Sender name or [Your Name] if unknown]",
+      "",
+      "Do not invent addresses, names, or facts not present in the input; use placeholders like [Address] where needed.",
       "No markdown, no code fences, no wrapping quotes around the full response.",
     ].join(" ");
   }
@@ -1822,11 +1886,16 @@ function getEmailSystemPrompt(language, type = "email") {
       languageRule,
       "Skakel rou notas om na 'n klaargeskrewe epos.",
       "Hou dit professioneel, menslik en bondig.",
-      "Gebruik hierdie struktuur sonder ekstra opskrifte:",
-      "1) Onderwerp-reel op die eerste lyn as: Onderwerp: ...",
-      "2) Groet",
-      "3) Kernboodskap in 1-3 kort paragrawe",
-      "4) Duidelike afsluiting met naam indien beskikbaar",
+      "Gebruik PRESIES hierdie struktuur (geen voorwoord nie):",
+      "Ontvanger: [naam of e-pos indien gegee, anders [Ontvanger]]",
+      "Onderwerp: [bondige onderwerp uit die inhoud]",
+      "Inhoud:",
+      "[Groetreël]",
+      "",
+      "[Een of meer paragrawe — behou betekenis presies; moenie feite byvoeg nie.]",
+      "",
+      "Groete,",
+      "[Naam indien gegee, anders [Jou Naam]]",
       "Moenie feite byvoeg wat nie in die inset is nie; gebruik neutrale bewoording as iets ontbreek.",
       "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
     ].join(" ");
@@ -1836,11 +1905,16 @@ function getEmailSystemPrompt(language, type = "email") {
     languageRule,
     "Convert raw notes into a ready-to-send email.",
     "Keep it professional, natural, and concise.",
-    "Use this structure without extra headings:",
-    "1) Subject line on the first line as: Subject: ...",
-    "2) Greeting",
-    "3) Core message in 1-3 short paragraphs",
-    "4) Clear closing with name if provided",
+    "Use EXACTLY this structure (no preamble, no commentary):",
+    "Recipient: [name or email if given, otherwise [Recipient]]",
+    "Subject: [clear concise subject derived from the content]",
+    "Body:",
+    "[Greeting line]",
+    "",
+    "[One or more paragraphs — preserve meaning exactly; do not invent facts.]",
+    "",
+    "Regards,",
+    "[Sender name if given, otherwise [Your Name]]",
     "Do not invent facts not present in the input; use neutral phrasing when details are missing.",
     "No markdown, no code fences, no wrapping quotes around the full response.",
   ].join(" ");
@@ -1928,37 +2002,195 @@ function getRefineSystemPrompt(language) {
 }
 
 function getRewriteMyWordsPrompt(language) {
-  const target = language === "af" ? "Afrikaans" : "English";
+  const lang = normalizeAppLanguage(language);
+  const target = langName(lang);
   const mergeExample =
-    language === "af"
+    lang === "af"
       ? "Merge sentences that express the same action or intent into one — keep only the strongest version. Example: 'ek wil die dokument stuur ek moet die dokument stuur voor vrydag' becomes 'Ek moet die dokument voor Vrydag stuur.'"
-      : "Merge sentences that express the same action or intent into one — keep only the strongest version. Example: 'I want to send the document I need to send the document before Friday' becomes 'I need to send the document before Friday.'";
+      : lang === "en"
+        ? "Merge sentences that express the same action or intent into one — keep only the strongest version. Example: 'I want to send the document I need to send the document before Friday' becomes 'I need to send the document before Friday.'"
+        : `Merge sentences that express the same action or intent into one — keep only the strongest version, in natural ${target}.`;
   return [
     `Rewrite the received text in clean, professional ${target}.`,
+    "IMPORTANT: Treat the input as USER INTENT, not as text to mirror literally.",
+    "If the user is giving an instruction (e.g. write/send/ask/tell), execute that instruction in the output.",
+    "Do not merely restate what the user said about the message; produce the actual message they want.",
     "Remove all filler words (uhm, uh, ja, so, etc.).",
     mergeExample,
     "Fix grammar, punctuation, and sentence structure.",
-    language === "af"
+    lang === "af"
       ? "Convert any spoken numbers to numerals (e.g. 'tweehonderd en vyftig duisend rand' → 'R250 000')."
-      : "Convert any spoken numbers to numerals (e.g. 'two hundred and fifty thousand rand' → 'R250 000').",
+      : lang === "en"
+        ? "Convert any spoken numbers to numerals (e.g. 'two hundred and fifty thousand rand' → 'R250 000')."
+        : `Convert any spoken numbers to numerals where appropriate for ${target}.`,
     "Preserve the original intent and all important details.",
     "Preserve the speaker's natural word choices and tone — do not add formal language unless the input is already formal.",
-    "If the source text is in a different language than the target, translate it to " + target + ".",
+    "Do not auto-translate unless target language is explicitly different from instruction context.",
+    "If target language matches instruction context, keep meaning in that language and execute the instruction.",
     "Return only the rewritten text. No markdown, no explanations, no preamble.",
   ].join(" ");
 }
 
-function getRewriteBestChoicePrompt(language) {
-  const target = language === "af" ? "Afrikaans" : "English";
+function detectRewriteStyle(text) {
+  const s = String(text || "").toLowerCase();
+  if (!s.trim()) return "general";
+  if (
+    /\b(email|e-mail|epos|e-pos|mail|inbox)\b/.test(s) ||
+    /\b(subject|onderwerp|sujet|betreff|asunto|assunto)\b/.test(s)
+  ) return "email";
+  if (
+    /\b(letter|brief|formal letter|to whom|geagte|sir|madam|lettre|carta)\b/.test(s)
+  ) return "letter";
+  if (
+    /\b(whatsapp|whats\s*app|\bwa\b|msg|message|boodskap|nachricht|mensaje|mensagem)\b/.test(s)
+  ) return "whatsapp";
+  return "general";
+}
+
+function isComposeCommand(text) {
+  const s = String(text || "").toLowerCase();
+  const commandPatterns = [
+    /\b(skryf|stuur|sê vir|laat weet|vra vir|komponeer|stel op)\b/,
+    /\b(write|compose|send|tell|ask|let .{1,20} know|draft|create)\b/,
+    /\b(écris|envoie|dis|demande|rédige|compose)\b/,
+    /\b(schreib|sende|sag|frag|verfasse|erstelle)\b/,
+    /\b(escribe|envía|dile|pregunta|redacta|compone)\b/,
+    /\b(escreve|envia|diz|pergunta|redige|compõe)\b/,
+    /\b(напиши|отправь|скажи|спроси|составь)\b/,
+    /\b(bhala|thumela|xoxela|buza)\b/,
+  ];
+  return commandPatterns.some((p) => p.test(s));
+}
+
+const LANGUAGE_NAMES = {
+  af: "Afrikaans",
+  en: "English",
+  xh: "isiXhosa",
+  zu: "isiZulu",
+  nso: "Sepedi",
+  st: "Southern Sotho (Sesotho)",
+};
+
+function langName(code) {
+  return LANGUAGE_NAMES[code] || code;
+}
+
+/** Layout rules aligned with getEmailSystemPrompt(..., type) for email / letter / whatsapp. */
+function getFormatLayoutAddendum(style, outputLanguage) {
+  const out = normalizeAppLanguage(outputLanguage);
+  const outputLang = langName(out);
+
+  if (style === "email") {
+    const lines = [
+      "━━━ FORMAT — EMAIL (same layout as the dedicated Email button /api/ai/email) ━━━",
+      "When the user wants an email (or output is clearly an email), use this mandatory structure in the OUTPUT LANGUAGE:",
+    ];
+    if (out === "af") {
+      lines.push(
+        "Ontvanger: {naam of [Ontvanger]}",
+        "Onderwerp: {onderwerp}",
+        "Inhoud:",
+        "{groet + kernboodskap in paragrawe}",
+        "Groete,",
+        "{naam of [Jou Naam]}",
+        "Hou dit professioneel, menslik en bondig. Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
+      );
+    } else if (out === "en") {
+      lines.push(
+        "Recipient: {name or [Recipient]}",
+        "Subject: {subject}",
+        "Body:",
+        "{greeting + core message in paragraphs}",
+        "Regards,",
+        "{name or [Your Name]}",
+        "Keep it professional, natural, and concise. No markdown, no code fences, no wrapping quotes around the full response.",
+      );
+    } else {
+      lines.push(
+        `1) If recipient email is known: an appropriate \"To:\" line in ${outputLang} + address.`,
+        `2) Subject line: use a normal subject label for ${outputLang} + colon + subject.`,
+        "3) Blank line, greeting, 1-3 body paragraphs, closing.",
+        "No markdown or wrapping quotes.",
+      );
+    }
+    return lines.join("\n");
+  }
+
+  if (style === "letter") {
+    const lines = [
+      "━━━ FORMAT — FORMAL LETTER (same layout as the dedicated Letter button /api/ai/email type=letter) ━━━",
+      "When the user wants a formal letter (not an email), use this mandatory structure in the OUTPUT LANGUAGE:",
+    ];
+    if (out === "af") {
+      lines.push(
+        "[Datum] op eie lyn.",
+        "[Adres] op eie lyn (plekhouers as onbekend).",
+        "Formele aanhef en formele afsluiting.",
+        "Vir die onderwerpreël (gewoonlik direk na die aanhef), gebruik die etiket 'Aangaande:' — moenie 'Betreff:' gebruik nie.",
+        "Hou dit meer gestruktureerd as 'n e-pos.",
+        "Moenie feite byvoeg wat nie in die inset is nie; gebruik neutrale bewoording as iets ontbreek.",
+        "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
+      );
+    } else if (out === "en") {
+      lines.push(
+        "[Date] on its own line.",
+        "[Address] on its own line (placeholders if unknown).",
+        "Formal salutation and formal closing.",
+        "More structured than an email.",
+        "Do not invent facts not present in the input; use neutral phrasing when details are missing.",
+        "No markdown, no code fences, no wrapping quotes around the full response.",
+      );
+    } else {
+      lines.push(
+        `Start with [Date] and [Address] each on their own line (or translated placeholder labels appropriate for ${outputLang}).`,
+        "Formal salutation, subject line with formal convention for that language and culture, body paragraphs, formal closing.",
+        "More formal and structured than an email. No markdown.",
+      );
+    }
+    return lines.join("\n");
+  }
+
+  if (style === "whatsapp") {
+    return [
+      "━━━ FORMAT — WHATSAPP (same layout as the dedicated WhatsApp path /api/ai/email type=whatsapp) ━━━",
+      out === "af"
+        ? "Mandatory skeleton: Aan: … then Boodskap: … then short conversational text (no email subject, no letter blocks)."
+        : "Mandatory skeleton: To: … then Message: … then short conversational text (no email subject, no letter blocks).",
+      "Never start the message body with Hey, Hallo, Hi, Howzit as a standalone greeting; use \"Name, \" when a recipient is named.",
+      "Strip dictation meta-instructions (write/send/tell/ask/let know…) and speak directly to the recipient.",
+      "Warm, conversational; line breaks allowed. No markdown, no preamble, no wrapping quotes.",
+    ].join("\n");
+  }
+
+  return "";
+}
+
+function getBestChoicePrompt(inputLanguage, outputLanguage, style = "general") {
+  const inputLang = langName(inputLanguage);
+  const outputLang = langName(outputLanguage);
+  const isRTL = ["ar", "he", "fa", "ur"].includes(outputLanguage);
+  const layout = getFormatLayoutAddendum(style, outputLanguage);
   return [
-    "Take the received text.",
-    "Interpret the meaning intelligently, including mixed or imperfect input.",
-    `Return a well-structured, well-formulated, and well-written output in proper ${target} based on the selected top language.`,
-    "Preserve the core meaning and intent.",
-    "Improve clarity, structure, grammar, and overall writing quality.",
-    "Return only the rewritten text and nothing else.",
-    "No markdown, no code blocks, no explanations.",
-  ].join(" ");
+    "You are a professional writing assistant. Your job is to interpret dictated voice input and produce polished written output.",
+    `INPUT LANGUAGE: ${inputLang}`,
+    `OUTPUT LANGUAGE: ${outputLang}`,
+    `STYLE HINT FROM SERVER: ${style} (email | letter | whatsapp | general). Obey the FORMAT section at the end when style is not general.`,
+    inputLanguage !== outputLanguage
+      ? `CROSS-LANGUAGE RULE: Input is in ${inputLang} but output MUST be 100% in ${outputLang}. Translate fully (except names, emails, numbers, URLs).`
+      : "",
+    isRTL ? "DIRECTION: Right-to-left script - ensure correct text flow." : "",
+    "STEP 1: DETECT MODE.",
+    "Set mode=COMPOSE when input contains command verbs (write/compose/send/tell/ask/skryf/stuur/etc.).",
+    "Set mode=REWRITE when input is raw text needing cleanup.",
+    "STEP 2: EXECUTE.",
+    "In COMPOSE mode: execute the command and never repeat the instruction text.",
+    "When STYLE is whatsapp, produce only a WhatsApp-style message (see FORMAT). When STYLE is email, use the email skeleton (see FORMAT). When STYLE is letter, use the formal letter skeleton (see FORMAT). When STYLE is general, use plain prose (no email/letter headers unless the user explicitly asked for them).",
+    "Extract and preserve contact details exactly; normalize obvious spoken forms (at->@, dot->.).",
+    "In REWRITE mode: improve grammar, punctuation, clarity, and structure while preserving intent; still apply FORMAT if STYLE is email, letter, or whatsapp and the text is that kind of document.",
+    `Always output in ${outputLang}.`,
+    "Return only final content with no preamble, markdown, code fences, or explanations.",
+    layout,
+  ].filter(Boolean).join("\n");
 }
 
 function sleep(ms) {
@@ -2038,7 +2270,7 @@ async function runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats = 
         waitMs = Math.min(waitMs, OPENAI_429_MAX_WAIT_MS);
         console.log(
           JSON.stringify({
-            diktaTor: "openai_rate_limit_retry",
+            leo: "openai_rate_limit_retry",
             model: modelName,
             status: response.status,
             attempt: attempt + 1,
@@ -2067,7 +2299,7 @@ async function runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats = 
         }
         console.log(
           JSON.stringify({
-            diktaTor: "openai_usage",
+            leo: "openai_usage",
             model: data.model || modelName,
             prompt_tokens: usage.prompt_tokens,
             completion_tokens: usage.completion_tokens,
