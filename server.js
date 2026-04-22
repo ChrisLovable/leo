@@ -2,7 +2,7 @@
  * Billing / usage (authoritative totals live in vendor consoles — not in app logs):
  * - OpenAI: https://platform.openai.com/usage
  * - ElevenLabs: https://elevenlabs.io/app/usage (optional STT if ELEVENLABS_API_KEY is set)
- * - Google Cloud TTS: POST /api/tts when GOOGLE_TTS_API_KEY is set
+ * - TTS: POST /api/tts — Azure Speech when configured, fallback to ElevenLabs, then Google TTS
  * - Anthropic: POST /api/rate when ANTHROPIC_API_KEY is set (document grading)
  */
 require("dotenv").config();
@@ -10,6 +10,7 @@ const express = require("express");
 const helmet = require("helmet");
 const compression = require("compression");
 const rateLimit = require("express-rate-limit");
+const multer = require("multer");
 const path = require("path");
 const crypto = require("crypto");
 require("@azure/msal-node");
@@ -123,19 +124,8 @@ process.on("SIGTERM", () => {
   setTimeout(() => process.exit(1), 10000); // force exit after 10s
 });
 const port = process.env.PORT || 3000;
-const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4.1";
-/* Prefer higher-quality reasoning first; fall back to smaller models only if needed. */
-const OPENAI_MODEL_FALLBACKS = Array.from(
-  new Set([OPENAI_MODEL, "gpt-4.1", "gpt-4o", "gpt-4.1-mini", "gpt-4o-mini"].filter(Boolean)),
-);
-/** Minimum quiet time after each OpenAI call finishes before the next one starts (serial queue). */
-const OPENAI_MIN_GAP_MS = Math.max(0, Number(process.env.OPENAI_MIN_GAP_MS || 500));
-/** Max wait for a single 429/503 backoff (ms); Retry-After can use up to this cap. */
-const OPENAI_429_MAX_WAIT_MS = Math.max(15_000, Number(process.env.OPENAI_429_MAX_WAIT_MS || 300_000));
-/** How many times to retry one model after 429/503 before giving up or trying fallback model. */
-const OPENAI_429_MAX_ATTEMPTS = Math.max(4, Math.min(40, Number(process.env.OPENAI_429_MAX_ATTEMPTS || 18)));
-
-let openAiQueueTail = Promise.resolve();
+const ANTHROPIC_API_KEY = String(process.env.ANTHROPIC_API_KEY || "").trim();
+const ANTHROPIC_TEXT_MODEL = "claude-sonnet-4-20250514";
 const ADMIN_STATS_PASSWORD = process.env.ADMIN_STATS_PASSWORD || "";
 const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -236,7 +226,36 @@ async function logAiUsageToSupabase(routeKey, deltas) {
   }
 }
 
-app.use(helmet());
+app.use((req, res, next) => {
+  if (req.path === '/test-language-quality.html') {
+    return helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", "'unsafe-inline'"],
+          scriptSrcAttr: ["'unsafe-inline'"],
+          styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+          fontSrc: ["https://fonts.googleapis.com", "https://fonts.gstatic.com"],
+          connectSrc: ["'self'"],
+          imgSrc: ["'self'", "data:"],
+        }
+      }
+    })(req, res, next);
+  }
+  next();
+});
+
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      useDefaults: true,
+      directives: {
+        "default-src": ["'self'"],
+        "media-src": ["'self'", "blob:"],
+      },
+    },
+  }),
+);
 app.use(compression());
 
 app.use((req, _res, next) => {
@@ -275,10 +294,6 @@ app.use((req, _res, next) => {
   next();
 });
 
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true });
-});
-
 // Rate limiting
 const rateLimitJson = (windowMs, max) => rateLimit({
   windowMs,
@@ -311,42 +326,43 @@ app.use((req, res, next) => {
   next();
 });
 
-function sendTestHarnessNoCache(_req, res) {
-  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
-  res.sendFile(path.join(publicDir, "test-rewrite.html"));
-}
-
-function sendWhatsappHarnessNoCache(_req, res) {
-  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
-  res.sendFile(path.join(publicDir, "whatsapp-test-harness.html"));
-}
-
-app.get("/test-rewrite.html", sendTestHarnessNoCache);
-app.get("/public/test-rewrite.html", sendTestHarnessNoCache);
-app.get("/whatsapp-test-harness.html", sendWhatsappHarnessNoCache);
-app.get("/public/whatsapp-test-harness.html", sendWhatsappHarnessNoCache);
-
-app.get("/test-whatsapp.html", (_req, res) => {
-  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
-  res.sendFile(path.join(publicDir, "test-whatsapp.html"));
-});
+app.get("/test-rewrite.html", (_req, res) => res.status(404).send("Not found"));
+app.get("/public/test-rewrite.html", (_req, res) => res.status(404).send("Not found"));
+app.get("/whatsapp-test-harness.html", (_req, res) => res.status(404).send("Not found"));
+app.get("/public/whatsapp-test-harness.html", (_req, res) => res.status(404).send("Not found"));
+app.get("/test-whatsapp.html", (_req, res) => res.status(404).send("Not found"));
+app.get("/test-language-quality.html", (_req, res) => res.status(404).send("Not found"));
 
 // /public/foo → public/foo (legacy/bookmark URLs). Root static alone maps /public/foo to public/public/foo (missing).
 app.use("/public", express.static(publicDir));
 app.use(express.static(publicDir));
 app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: false, limit: "2mb" }));
 app.use("/api/transcribe", express.raw({ type: "*/*", limit: "20mb" }));
 app.use("/api/transcribe-compare", transcribeLimiter);
 app.use("/api/transcribe-compare", express.raw({ type: "*/*", limit: "20mb" }));
 
+const uploadShare = multer();
+app.post("/share-target", uploadShare.none(), (req, res) => {
+  const text = req.body.text || req.body.title || req.body.url || "";
+  const encoded = encodeURIComponent(String(text).trim());
+  return res.redirect(302, `/?shared=${encoded}`);
+});
+
 app.get("/api/health", (_req, res) => {
+  const azureKey = Boolean(process.env.AZURE_SPEECH_KEY);
+  const azureRegion = Boolean(process.env.AZURE_SPEECH_REGION);
+  const azureTts = azureKey && azureRegion;
   const el = Boolean(process.env.ELEVENLABS_API_KEY);
   const googleTts = Boolean(process.env.GOOGLE_TTS_API_KEY);
+  const ttsAvailable = azureTts || el || googleTts;
   res.json({
     ok: true,
+    azureTtsAvailable: azureTts,
     elevenlabsConfigured: el,
     googleTtsAvailable: googleTts,
-    ttsAvailable: googleTts,
+    ttsAvailable,
+    ttsEngine: azureTts ? "azure" : el ? "elevenlabs" : googleTts ? "google" : null,
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
   });
 });
@@ -703,44 +719,13 @@ app.post("/api/transcribe", async (req, res) => {
     let text;
     let sttEngine;
     if (process.env.ELEVENLABS_API_KEY) {
-      // Primary: ElevenLabs Scribe v2 — best Afrikaans accuracy.
-      // On transient upstream failures (503/5xx/429/timeout), fail over to secondary STT.
-      try {
-        text = await transcribeElevenLabsV2(audioBuffer, mimeType, whisperLang);
-        usageStats.elevenLabsRequests += 1;
-        void logAiUsageToSupabase("transcribe", {
-          elevenlabs_requests_inc: 1,
-          elevenlabs_audio_bytes_inc: audioBuffer.length,
-        });
-        sttEngine = "elevenlabs_scribe_v2";
-      } catch (primaryErr) {
-        const reason = String(primaryErr?.message || "");
-        const canFallback =
-          /\b(429|500|502|503|504)\b/.test(reason) ||
-          /timed out|timeout|network|fetch failed|service unavailable/i.test(reason);
-        if (!canFallback) {
-          throw primaryErr;
-        }
-        console.warn(
-          JSON.stringify({
-            leo: "stt_primary_failed_fallback",
-            primary: "elevenlabs_scribe_v2",
-            reason: reason.slice(0, 280),
-          }),
-        );
-        if (process.env.GOOGLE_STT_API_KEY) {
-          text = await transcribeGoogleSTT(audioBuffer, mimeType, googleLangCode);
-          sttEngine = "google_stt_fallback";
-        } else {
-          text = await transcribeOpenAiWhisper(audioBuffer, mimeType, whisperLang);
-          usageStats.openAiRequests += 1;
-          void logAiUsageToSupabase("transcribe", {
-            openai_requests_inc: 1,
-            openai_tokens_inc: 0,
-          });
-          sttEngine = "openai_whisper_stt_fallback";
-        }
-      }
+      text = await transcribeElevenLabsV2(audioBuffer, mimeType, whisperLang);
+      usageStats.elevenLabsRequests += 1;
+      void logAiUsageToSupabase("transcribe", {
+        elevenlabs_requests_inc: 1,
+        elevenlabs_audio_bytes_inc: audioBuffer.length,
+      });
+      sttEngine = "elevenlabs_scribe_v2";
     } else if (process.env.GOOGLE_STT_API_KEY) {
       text = await transcribeGoogleSTT(audioBuffer, mimeType, googleLangCode);
       sttEngine = "google_stt";
@@ -848,7 +833,15 @@ async function normalizeSpokenNumbers(text, language) {
   if (original.length > 1200) {
     return original;
   }
-  const lang = language === "en" ? "English" : "Afrikaans";
+  const LANG_NAMES = {
+    af: "Afrikaans",
+    en: "English",
+    zu: "isiZulu",
+    xh: "isiXhosa",
+    st: "Sesotho (Southern Sotho)",
+    nso: "Sepedi (Northern Sotho)",
+  };
+  const lang = LANG_NAMES[language] || langName(language) || "Afrikaans";
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
@@ -897,44 +890,150 @@ async function normalizeSpokenNumbers(text, language) {
   }
 }
 
-/** Google does not ship en-ZA Neural2 voices; env often wrongly sets en-ZA-Neural2-A. */
-function resolveGoogleTtsVoiceName(languageCode) {
-  const strip = (s) => String(s || "").trim().replace(/^['"]+|['"]+$/g, "");
-  if (languageCode === "en-ZA") {
-    const raw = strip(process.env.GOOGLE_TTS_VOICE_EN) || "en-ZA-Wavenet-A";
-    if (/neural2/i.test(raw)) {
-      console.warn(
-        JSON.stringify({
-          leo: "google_tts_voice_en_invalid",
-          requested: raw,
-          using: "en-ZA-Wavenet-A",
-          hint: "Remove GOOGLE_TTS_VOICE_EN or set en-ZA-Wavenet-A / en-ZA-Standard-A",
-        }),
-      );
-      return "en-ZA-Wavenet-A";
-    }
-    return raw;
-  }
-  const af = strip(process.env.GOOGLE_TTS_VOICE_AF) || "af-ZA-Wavenet-A";
-  return af;
+function stripEnvValue(s) {
+  return String(s || "").trim().replace(/^['"]+|['"]+$/g, "");
 }
 
-async function googleTTS(text, languageCode = "af-ZA") {
+/** Default multilingual voice (ElevenLabs). Override with ELEVENLABS_TTS_VOICE_ID or per-language vars. */
+const ELEVENLABS_TTS_DEFAULT_VOICE = "21m00Tcm4TlvDq8ikWAM";
+
+function resolveElevenLabsTtsVoiceId(language) {
+  const L = String(language || "af").toLowerCase();
+  const globalId = stripEnvValue(process.env.ELEVENLABS_TTS_VOICE_ID);
+  if (L === "en") {
+    return stripEnvValue(process.env.ELEVENLABS_TTS_VOICE_EN) || globalId || ELEVENLABS_TTS_DEFAULT_VOICE;
+  }
+  if (L === "af") {
+    return stripEnvValue(process.env.ELEVENLABS_TTS_VOICE_AF) || globalId || ELEVENLABS_TTS_DEFAULT_VOICE;
+  }
+  return globalId || stripEnvValue(process.env.ELEVENLABS_TTS_VOICE_AF) || ELEVENLABS_TTS_DEFAULT_VOICE;
+}
+
+async function elevenLabsTTS(text, language = "af") {
+  const key = process.env.ELEVENLABS_API_KEY;
+  if (!key) throw new Error("Missing ELEVENLABS_API_KEY");
+  const voiceId = resolveElevenLabsTtsVoiceId(language);
+  const modelId = stripEnvValue(process.env.ELEVENLABS_TTS_MODEL_ID) || "eleven_multilingual_v2";
+  const url = new URL(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`);
+  url.searchParams.set("output_format", "mp3_44100_128");
+
+  const langNorm = String(language || "af").toLowerCase();
+  const isoLang = ["af", "en", "xh", "zu", "nso", "st"].includes(langNorm) ? langNorm : null;
+  const payloads = [];
+  if (isoLang) payloads.push({ text, model_id: modelId, language_code: isoLang });
+  payloads.push({ text, model_id: modelId });
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+  let lastErr = null;
+  try {
+    for (const body of payloads) {
+      const response = await fetch(url.toString(), {
+        method: "POST",
+        headers: {
+          "xi-api-key": key,
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg",
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (response.ok) {
+        const buf = Buffer.from(await response.arrayBuffer());
+        if (!buf.length) throw new Error("ElevenLabs TTS: empty audio");
+        return buf;
+      }
+      const raw = await response.text();
+      lastErr = new Error(`ElevenLabs TTS: ${response.status} ${raw.slice(0, 280)}`);
+      if (response.status !== 422) throw lastErr;
+    }
+    throw lastErr || new Error("ElevenLabs TTS failed");
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error("ElevenLabs TTS: timed out after 25s");
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function escapeXml(text) {
+  return String(text || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function resolveAzureTtsVoice(language) {
+  const lang = String(language || "en").trim().toLowerCase();
+  if (lang === "af" || lang === "af-za") return { locale: "af-ZA", voiceName: "af-ZA-AdriNeural" };
+  if (lang === "en" || lang === "en-za") return { locale: "en-ZA", voiceName: "en-ZA-LeahNeural" };
+  if (lang === "zu" || lang === "zu-za") return { locale: "zu-ZA", voiceName: "zu-ZA-ThandoNeural" };
+  if (lang === "xh" || lang === "xh-za") return { locale: "xh-ZA", voiceName: "xh-ZA-LindiweNeural" };
+  if (lang === "st" || lang === "st-za") return { locale: "st-ZA", voiceName: "st-ZA-LeahNeural" };
+  if (lang === "nso" || lang === "nso-za") return { locale: "af-ZA", voiceName: "af-ZA-WilhelmNeural" };
+  return { locale: "en-ZA", voiceName: "en-ZA-LeahNeural" };
+}
+
+async function azureTTS(text, language = "en") {
+  const key = stripEnvValue(process.env.AZURE_SPEECH_KEY);
+  const region = stripEnvValue(process.env.AZURE_SPEECH_REGION) || "eastus";
+  if (!key) throw new Error("Missing AZURE_SPEECH_KEY");
+  const { locale, voiceName } = resolveAzureTtsVoice(language);
+  const ssml = `<speak version='1.0' xml:lang='${locale}'>
+  <voice name='${voiceName}'>${escapeXml(text)}</voice>
+</speak>`;
+  const endpoint = `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Ocp-Apim-Subscription-Key": key,
+        "Content-Type": "application/ssml+xml",
+        "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+      },
+      body: ssml,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const raw = await response.text();
+      console.error("[TTS] Azure status:", response.status, "body:", String(raw || "").slice(0, 500));
+      throw new Error(`Azure TTS: ${response.status}`);
+    }
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (!buf.length) throw new Error("Azure TTS: empty audio");
+    return buf;
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error("Azure TTS: timed out after 20s");
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function resolveGoogleTtsVoice(language) {
+  const lang = String(language || "").trim().toLowerCase();
+  if (lang === "zu") return { languageCode: "zu-ZA", name: "zu-ZA-Standard-A" };
+  if (lang === "xh") return { languageCode: "xh-ZA", name: "xh-ZA-Standard-A" };
+  if (lang === "st") return { languageCode: "st-ZA", name: "st-ZA-Standard-A" };
+  if (lang === "en") return { languageCode: "en-ZA", name: "en-ZA-Standard-A" };
+  return { languageCode: "af-ZA", name: "af-ZA-Standard-A" };
+}
+
+async function googleTTS(text, language = "af") {
   const key = process.env.GOOGLE_TTS_API_KEY;
   if (!key) throw new Error("Missing GOOGLE_TTS_API_KEY");
-
-  const voiceName = resolveGoogleTtsVoiceName(languageCode);
+  const voice = resolveGoogleTtsVoice(language);
 
   const body = {
     input: { text },
-    voice: {
-      languageCode: languageCode === "en-ZA" ? "en-ZA" : "af-ZA",
-      name: voiceName,
-    },
+    voice,
     audioConfig: {
       audioEncoding: "MP3",
-      speakingRate: 1.0,
-      pitch: 0.0,
     },
   };
 
@@ -979,23 +1078,46 @@ async function googleTTS(text, languageCode = "af-ZA") {
 
 app.post("/api/tts", async (req, res) => {
   try {
-    if (!process.env.GOOGLE_TTS_API_KEY) {
-      return res.status(503).json({ error: "TTS not configured." });
-    }
     const text = String(req.body?.text || "").trim();
     if (!text) {
       return res.status(400).json({ error: "Missing text." });
     }
-    const maxChars = 8000;
+    const maxChars = 4000;
     if (text.length > maxChars) {
       return res.status(400).json({ error: `Text too long (max ${maxChars} characters).` });
     }
-    /* Body language: "af" → af-ZA; "en" → en-ZA (voice from resolveGoogleTtsVoiceName). */
     const langRaw = String(req.body?.language ?? "af")
       .trim()
       .toLowerCase();
-    const languageCode = langRaw === "en" ? "en-ZA" : "af-ZA";
-    const audioB64 = await googleTTS(text.slice(0, maxChars), languageCode);
+    const language = ["af", "en", "xh", "zu", "nso", "st"].includes(langRaw) ? langRaw : "af";
+    const slice = text.slice(0, maxChars);
+
+    if (language === "nso") {
+      return res.status(400).json({
+        error: "tts_unavailable",
+        message: "🔇 Klank nie beskikbaar nie",
+      });
+    }
+
+    if ((language === "af" || language === "en") && process.env.ELEVENLABS_API_KEY) {
+      const buf = await elevenLabsTTS(slice, language);
+      usageStats.elevenLabsRequests += 1;
+      usageStats.elevenLabsAudioBytes += buf.length;
+      void logAiUsageToSupabase("tts", {
+        elevenlabs_requests_inc: 1,
+        elevenlabs_audio_bytes_inc: buf.length,
+      });
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Cache-Control", "no-store");
+      return res.send(buf);
+    }
+
+    if (!process.env.GOOGLE_TTS_API_KEY) {
+      return res.status(503).json({ error: "TTS not configured." });
+    }
+
+    // Google path for zu/xh/st, with en/af fallback when ElevenLabs is unavailable.
+    const audioB64 = await googleTTS(slice, language);
     if (!audioB64 || typeof audioB64 !== "string") {
       return res.status(500).json({ error: "Google TTS: empty audioContent" });
     }
@@ -1010,7 +1132,7 @@ app.post("/api/tts", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     return res.send(buf);
   } catch (err) {
-    console.error("TTS error:", err.message);
+    console.error('[TTS Error]', err.message, err.stack);
     return res.status(500).json({ error: err.message || "TTS failed." });
   }
 });
@@ -1139,25 +1261,144 @@ async function openAiWhatsappFromNotes(text, language, routeKeyForStats) {
   return stripWhatsappStandaloneGreeting(result);
 }
 
+function debugSnippet(value, max = 280) {
+  const s = String(value || "");
+  if (s.length <= max) return s;
+  return `${s.slice(0, max)}…`;
+}
+
+function newTraceId(prefix = "req") {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function createStepLogger(routeTag, traceId) {
+  let step = 0;
+  return (label, details = null) => {
+    step += 1;
+    const base = `[${routeTag}][${traceId}] step_${String(step).padStart(2, "0")} ${label}`;
+    if (details == null) {
+      console.log(base);
+      return;
+    }
+    try {
+      console.log(base, JSON.stringify(details));
+    } catch {
+      console.log(base, String(details));
+    }
+  };
+}
+
 app.post("/api/ai/email", async (req, res) => {
+  const traceId = newTraceId("email");
+  const logStep = createStepLogger("/api/ai/email", traceId);
   try {
-    const { text, language = "af", type = "email" } = req.body || {};
+    logStep("request_received");
+    const { text, language = "af", type = "email", outputLanguage } = req.body || {};
     const normalizedLanguage = normalizeAppLanguage(language);
+    const normalizedOutputLanguage = normalizeAppLanguage(outputLanguage || language);
+    logStep("normalized_inputs", {
+      type,
+      language,
+      outputLanguage,
+      normalizedLanguage,
+      normalizedOutputLanguage,
+      textLength: String(text || "").length,
+      textPreview: debugSnippet(text),
+    });
     if (!text) {
+      logStep("validation_failed_missing_text");
       return res.status(400).json({ error: "Missing text." });
     }
     let responseText;
-    if (type === "whatsapp") {
-      responseText = await openAiWhatsappFromNotes(text, normalizedLanguage, "ai_email");
+    if (type === "direct") {
+      const systemPrompt = [
+        "You are a strict translation assistant.",
+        `Translate the following text into ${langName(normalizedOutputLanguage)} only.`,
+        "Do not rewrite, restructure, or add any formatting.",
+        "Preserve every word, name, number, time, and detail exactly.",
+        "No greeting, no closing, no subject line.",
+        "Return only the translated text, nothing else.",
+      ].join(" ");
+      const userPrompt = `Text:\n${text}`;
+      logStep("branch_direct_model_call", {
+        promptPreview: debugSnippet(systemPrompt),
+        userPromptPreview: debugSnippet(userPrompt),
+      });
+      responseText = await runOpenAi(systemPrompt, userPrompt, `ai_email:${traceId}`);
+    } else if (type === "whatsapp") {
+      logStep("branch_whatsapp_model_call", {
+        languageUsed: normalizedOutputLanguage,
+      });
+      responseText = await openAiWhatsappFromNotes(text, normalizedOutputLanguage, "ai_email");
     } else {
-      const systemPrompt = getEmailSystemPrompt(normalizedLanguage, type);
+      const systemPrompt = getEmailSystemPrompt(normalizedOutputLanguage, type);
       const userPrompt = `Raw notes/input:\n${text}`;
-      responseText = await runOpenAi(systemPrompt, userPrompt, "ai_email");
+      logStep("branch_email_or_letter_model_call", {
+        languageUsed: normalizedOutputLanguage,
+        promptPreview: debugSnippet(systemPrompt),
+        userPromptPreview: debugSnippet(userPrompt),
+      });
+      responseText = await runOpenAi(systemPrompt, userPrompt, `ai_email:${traceId}`);
     }
-    responseText = await enforceOutputLanguage(responseText, normalizedLanguage, "ai_email");
+    logStep("model_response_received", {
+      outputLength: String(responseText || "").length,
+      outputPreview: debugSnippet(responseText),
+    });
+    if (normalizedLanguage !== normalizedOutputLanguage) {
+      logStep("enforce_output_language_start", {
+        from: normalizedLanguage,
+        to: normalizedOutputLanguage,
+      });
+      responseText = await enforceOutputLanguage(
+        responseText,
+        normalizedOutputLanguage,
+        `ai_email:${traceId}:enforce`,
+        normalizedLanguage,
+      );
+      logStep("enforce_output_language_done", {
+        outputLength: String(responseText || "").length,
+        outputPreview: debugSnippet(responseText),
+      });
+      if (!likelyMatchesTargetLanguage(responseText, normalizedOutputLanguage)) {
+        logStep("enforce_output_language_validation_failed_first_pass", {
+          target: normalizedOutputLanguage,
+          outputPreview: debugSnippet(responseText),
+        });
+        const strictSystem = [
+          "You are a strict language enforcer.",
+          `Output MUST be only ${langName(normalizedOutputLanguage)}.`,
+          "Preserve structure, names, dates, numbers, and facts exactly.",
+          "Do not add or remove content.",
+          "Return only corrected text.",
+        ].join(" ");
+        const strictUser = `Convert this text to ${langName(normalizedOutputLanguage)} only:\n\n${responseText}`;
+        responseText = await runOpenAi(strictSystem, strictUser, `ai_email:${traceId}:strict`);
+        logStep("enforce_output_language_strict_retry_done", {
+          outputLength: String(responseText || "").length,
+          outputPreview: debugSnippet(responseText),
+        });
+        if (!likelyMatchesTargetLanguage(responseText, normalizedOutputLanguage)) {
+          logStep("enforce_output_language_hard_fail", {
+            target: normalizedOutputLanguage,
+            outputPreview: debugSnippet(responseText),
+          });
+          return res.status(502).json({ error: "Output language enforcement failed." });
+        }
+      }
+    }
+    logStep("response_sent", {
+      finalLength: String(responseText || "").length,
+      finalPreview: debugSnippet(responseText),
+    });
     return res.json({ text: responseText });
   } catch (error) {
-    return res.status(500).json({ error: error.message || "Email generation failed." });
+    logStep("request_failed", { message: error?.message || "unknown_error" });
+    console.error("[/api/ai/email] error", error?.message, error?.stack);
+    const message = error?.message || "Email generation failed.";
+    if (/\b429\b|rate limit|too many requests/i.test(message)) {
+      return res.status(429).json({ error: message });
+    }
+    return res.status(500).json({ error: message });
   }
 });
 
@@ -1257,17 +1498,131 @@ app.post("/api/ai/refine-with-instructions", async (req, res) => {
 });
 
 app.post("/api/ai/rewrite-my-words", async (req, res) => {
+  const traceId = newTraceId("rewrite");
+  const logStep = createStepLogger("/api/ai/rewrite-my-words", traceId);
   try {
-    const { text, language = "af" } = req.body || {};
+    logStep("request_received");
+    const { text, language = "af", outputLanguage, format } = req.body || {};
     const normalizedLanguage = normalizeAppLanguage(language);
+    const normalizedOutputLanguage = normalizeAppLanguage(outputLanguage || language);
+    logStep("normalized_inputs", {
+      language,
+      outputLanguage,
+      normalizedLanguage,
+      normalizedOutputLanguage,
+      format,
+      textLength: String(text || "").length,
+      textPreview: debugSnippet(text),
+    });
     if (!text) {
+      logStep("validation_failed_missing_text");
       return res.status(400).json({ error: "Missing text." });
     }
-    const systemPrompt = getRewriteMyWordsPrompt(normalizedLanguage);
-    const userPrompt = `Received text:\n${text}`;
-    const responseText = await runOpenAi(systemPrompt, userPrompt, "ai_rewrite_my_words");
+    const formatRaw = String(format || "").trim().toLowerCase();
+    const isDirect =
+      formatRaw === "direct" ||
+      formatRaw === "direkte woorde";
+
+    if (isDirect) {
+      const sourceText = String(text || "").trim();
+      if (!sourceText) {
+        return res.status(400).json({ error: "Missing text." });
+      }
+      if (normalizedLanguage === normalizedOutputLanguage) {
+        logStep("direct_no_translation_needed");
+        return res.json({ text: sourceText });
+      }
+      const strictPrompt = [
+        "You are a strict translation assistant.",
+        `Target output language: ${langName(normalizedOutputLanguage)}.`,
+        "Translate the text exactly.",
+        "Do not rewrite, summarize, or improve style.",
+        "Preserve all names, dates, numbers, and facts exactly.",
+        "Output in the target language only.",
+        "Return only the translated text.",
+      ].join(" ");
+      logStep("direct_strict_translation_start");
+      const translated = await runOpenAi(
+        strictPrompt,
+        `Text:\n${sourceText}`,
+        `ai_rewrite_my_words:${traceId}:direct`,
+      );
+      const finalDirect = String(translated || "").trim();
+      logStep("direct_strict_translation_done", {
+        outPreview: debugSnippet(finalDirect),
+      });
+      if (
+        !finalDirect
+        || finalDirect.toLowerCase() === sourceText.toLowerCase()
+        || !likelyMatchesTargetLanguage(finalDirect, normalizedOutputLanguage)
+      ) {
+        logStep("direct_hard_fail_invalid_target_output", {
+          target: normalizedOutputLanguage,
+          outPreview: debugSnippet(finalDirect),
+        });
+        return res.status(502).json({ error: "Direct translation failed." });
+      }
+      logStep("direct_success", {
+        chosenPreview: debugSnippet(finalDirect),
+      });
+      return res.json({ text: finalDirect });
+    }
+
+    if (!formatRaw) {
+      const cleanupPrompt = [
+        "You are a strict dictation cleanup assistant.",
+        `Output language must stay ${langName(normalizedLanguage)} only.`,
+        "Clean the text lightly: remove filler words, fix punctuation, and capitalize sentence starts.",
+        "Do not expand, explain, or add context.",
+        "Do not add greetings, closings, subjects, or formatting.",
+        "Return only the cleaned text.",
+      ].join(" ");
+      const cleaned = await runOpenAi(
+        cleanupPrompt,
+        `Dictation text:\n${text}`,
+        `ai_rewrite_my_words:${traceId}`,
+      );
+      logStep("cleanup_result", {
+        cleanedPreview: debugSnippet(cleaned),
+      });
+      return res.json({ text: String(cleaned || "").trim() });
+    }
+
+    const systemPrompt = getRewriteMyWordsPrompt(
+      normalizedLanguage,
+      normalizedOutputLanguage,
+    );
+    const outputLangName = langName(normalizedOutputLanguage);
+    const translationInstruction = normalizedLanguage !== normalizedOutputLanguage
+      ? `\n\nCRITICAL: The output MUST be written entirely in ${outputLangName}. `
+        + `The input is in ${langName(normalizedLanguage)} but you must output in ${outputLangName} only. `
+        + `Translate and rewrite into ${outputLangName}.`
+      : "";
+    const userPrompt = `Received text:\n${text}${translationInstruction}`;
+    logStep("model_call_start");
+    let responseText = await runOpenAi(systemPrompt, userPrompt, `ai_rewrite_my_words:${traceId}`);
+    logStep("model_raw_output", {
+      outputPreview: debugSnippet(responseText),
+    });
+    if (normalizedLanguage !== normalizedOutputLanguage) {
+      logStep("enforceOutputLanguage_start");
+      responseText = await enforceOutputLanguage(
+        responseText,
+        normalizedOutputLanguage,
+        "ai_rewrite_my_words",
+        normalizedLanguage,
+      );
+      logStep("enforceOutputLanguage_done", {
+        outputPreview: debugSnippet(responseText),
+      });
+    }
+    logStep("response_sent", {
+      finalPreview: debugSnippet(responseText),
+    });
     return res.json({ text: responseText });
   } catch (error) {
+    logStep("request_failed", { message: error?.message || "unknown_error" });
+    console.error("[/api/ai/rewrite-my-words] error", error?.message, error?.stack);
     const msg = error.message || "Rewrite failed.";
     if (/\b429\b|rate limit|Too Many Requests/i.test(msg)) {
       return res.status(429).json({ error: msg });
@@ -1294,6 +1649,10 @@ app.post("/api/ai/rewrite-best-choice", async (req, res) => {
   } catch (error) {
     return res.status(500).json({ error: error.message || "Best-choice rewrite failed." });
   }
+});
+
+app.post("/api/ai/ask", (_req, res) => {
+  return res.status(410).json({ error: "Test harness endpoint disabled." });
 });
 
 function extractJsonObjectFromModelText(text) {
@@ -1572,44 +1931,6 @@ async function transcribeElevenLabsV2(audioBuffer, mimeType, languageCode = "af"
   }
 }
 
-async function transcribeElevenLabs(audioBuffer, mimeType, languageCode = "af") {
-  const key = process.env.ELEVENLABS_API_KEY;
-  if (!key) {
-    throw new Error("Missing ELEVENLABS_API_KEY");
-  }
-  const lang = languageCode === "en" ? "en" : "af";
-  const elevenLang = lang === "en" ? "eng" : "afr";
-  const form = new FormData();
-  const blob = new Blob([audioBuffer], { type: mimeType });
-  form.append("file", blob, whisperFilenameForMime(mimeType));
-  form.append("model_id", "scribe_v1");
-  form.append("language_code", elevenLang);
-  form.append("tag_audio_events", "false");
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
-  try {
-    const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
-      method: "POST",
-      headers: {
-        "xi-api-key": key,
-      },
-      body: form,
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      const raw = await response.text();
-      throw new Error(`ElevenLabs error: ${response.status} ${raw}`);
-    }
-    const data = await response.json();
-    return data?.text || "";
-  } catch (err) {
-    if (err.name === "AbortError") throw new Error("ElevenLabs v1: timed out after 30s");
-    throw err;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 async function transcribeOpenAiWhisper(audioBuffer, mimeType, languageCode = "af") {
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
@@ -1648,10 +1969,16 @@ async function transcribeOpenAiWhisper(audioBuffer, mimeType, languageCode = "af
 }
 
 function getResponseLanguageInstruction(language) {
-  if (language === "af") {
-    return "Respond only in Afrikaans. Do not mix in English unless the user content includes fixed names/brands.";
-  }
-  return "Respond only in English. Do not switch languages unless required for fixed names/brands.";
+  const names = {
+    af: "Afrikaans",
+    en: "English",
+    zu: "isiZulu",
+    xh: "isiXhosa",
+    st: "Sesotho (Southern Sotho)",
+    nso: "Sepedi (Northern Sotho)",
+  };
+  const langName = names[language] || "English";
+  return `Respond only in ${langName}. Do not mix in other languages unless the content includes fixed proper names, brands, or untranslatable terms.`;
 }
 
 function normalizeAppLanguage(language) {
@@ -1669,6 +1996,21 @@ function looksMostlyEnglish(text) {
   const enHits = (s.match(/\b(the|and|for|with|from|subject|dear|regards|hello|please|confirm|meeting|interest|offer)\b/g) || []).length;
   const afHits = (s.match(/\b(die|en|vir|met|van|onderwerp|beste|groete|asseblief|bevestig|vergadering|aanbod|belangstel)\b/g) || []).length;
   return enHits >= 3 && enHits > afHits + 1;
+}
+
+function looksMostlyAfrikaans(text) {
+  const s = String(text || "").toLowerCase();
+  if (!s.trim()) return false;
+  const afHits = (s.match(/\b(die|en|vir|met|van|onderwerp|beste|groete|asseblief|bevestig|vergadering|aanbod|belangstel|maandag|dinsdag|woensdag|donderdag|vrydag)\b/g) || []).length;
+  const enHits = (s.match(/\b(the|and|for|with|from|subject|dear|regards|hello|please|confirm|meeting|interest|offer|monday|tuesday|wednesday|thursday|friday)\b/g) || []).length;
+  return afHits >= 3 && afHits > enHits + 1;
+}
+
+function likelyMatchesTargetLanguage(text, language) {
+  const lang = normalizeAppLanguage(language);
+  if (lang === "en") return looksMostlyEnglish(text);
+  if (lang === "af") return looksMostlyAfrikaans(text);
+  return true;
 }
 
 async function enforceOutputLanguage(text, language, routeKeyForStats = null, inputLanguage = null) {
@@ -1710,42 +2052,108 @@ async function enforceOutputLanguage(text, language, routeKeyForStats = null, in
     ].join(" ");
     userPrompt = `Convert this text to ${targetLanguageName} exactly, preserving format:\n\n${out}`;
   }
-  try {
-    const rewritten = await runOpenAi(systemPrompt, userPrompt, routeKeyForStats, 0.15);
-    return String(rewritten || "").trim() || out;
-  } catch {
-    return out;
+  const rewritten = await runOpenAi(systemPrompt, userPrompt, routeKeyForStats, 0.15);
+  const finalText = String(rewritten || "").trim();
+  if (!finalText) {
+    throw new Error("Output language enforcement returned empty text.");
   }
+  return finalText;
 }
 
 function getEmailSystemPrompt(language, type = "email") {
   const languageRule = getResponseLanguageInstruction(language);
   const normalizedType = type === "whatsapp" || type === "letter" || type === "email" ? type : "email";
+  const LANG_NAMES = {
+    af: "Afrikaans",
+    en: "English",
+    zu: "isiZulu",
+    xh: "isiXhosa",
+    st: "Sesotho (Southern Sotho)",
+    nso: "Sepedi (Northern Sotho)",
+  };
+  const faithfulnessRule =
+    "FAITHFULNESS RULE: Only output content that was explicitly stated or clearly implied in the input. Do not add explanatory sentences, pleasantries, or context the user did not say. A short input must produce a short output. 'I will be late tomorrow' must stay about being late tomorrow and nothing else.";
+  const noInventedTimeRule =
+    "TIME FACT RULE (NON-NEGOTIABLE): Never invent, assume, or add any specific time (clock time or time-of-day) unless the user explicitly mentioned it.";
+  const afGreetingSpellingRule =
+    "AFRIKAANS GREETING RULE: Never output 'Goedemore'. Use only correct Afrikaans forms such as 'Goeiemore' or 'Goeiemôre' when a morning greeting is required.";
+  const factualPreservationRule =
+    "FACT PRESERVATION RULE (NON-NEGOTIABLE): Preserve names, days, dates, deadlines, quantities, and delay lengths exactly as provided. Never switch Friday/Saturday, never change 'this morning' to 'tomorrow', and never alter 'next week' timing.";
+  const naturalnessRule =
+    "NATURALNESS RULE: Prefer natural professional business wording in the target language over literal translation. Never mix languages.";
+  const terminologyRule = [
+    "TERMINOLOGY RULES (BUSINESS-CRITICAL):",
+    "- 'sign off' must mean approve/give approval (not literal signing).",
+    "- 'proposal' must use the natural business term in the target language.",
+    "- 'revise it' must read as a professional request to review/update.",
+    "- 'monthly support cost' must mean recurring monthly support fee/cost.",
+    "- 'I apologize for only replying now...' must mean delayed reply, not disturbance.",
+    "- 'I will be about 30 minutes late' must mean expected late arrival (about 30 minutes).",
+  ].join(" ");
+  const emailSelfCheckRule = [
+    "FINAL SELF-CHECK BEFORE OUTPUT:",
+    "1) Subject, greeting, body, closing are present in order.",
+    "2) Correct language is used consistently (no mixed-language output).",
+    "3) Days/dates/numbers/deadlines and delay lengths are unchanged.",
+    "4) Late-arrival lines mean expected late arrival, not obligation.",
+    "5) Closing sounds natural and professional in the target language.",
+    "6) Subject line is short, natural, and content-accurate.",
+  ].join(" ");
+  const languageSpecificEmailGuidance = {
+    en: "ENGLISH STYLE: Keep business tone concise and natural. Use 'proposal', 'approve/sign off', 'implementation timeline', and 'monthly support cost' naturally in context.",
+    af: "AFRIKAANS STYLE: Keep natural business Afrikaans. Prefer terms like 'voorstel', 'implementeringstydlyn', 'ondersteuningskoste', and approval wording like 'goedkeur'.",
+    xh: "ISIXHOSA STYLE: Use clean professional isiXhosa only (no isiZulu greetings). Avoid literal calques. Render 'sign off' as approval/acceptance meaning, and late-arrival wording as natural expected delay.",
+    zu: "ISIZULU STYLE: Use natural professional isiZulu only. Avoid literal structures. Render 'sign off' as approval meaning, and keep revision requests concise and singular.",
+    nso: "SEPEDI STYLE: Use idiomatic professional Sepedi (Northern Sotho). Avoid literal phrasing and wrong tense/day carryover. Keep 'this morning' as this morning and 'next week' unchanged.",
+    st: "SESOTHO STYLE: Use natural professional Sesotho. Use correct business terms for proposal/approval/revision/support costs and idiomatic expected-late-arrival wording.",
+  };
+  const languageGuidance = languageSpecificEmailGuidance[language] || languageSpecificEmailGuidance.en;
+  const exampleTransformationEn = [
+    "EXAMPLE TRANSFORMATION (English intent):",
+    "User says: \"Write to whoever is at this address about the delayed payment and ask when it will be paid.\"",
+    "Example output:",
+    "Delayed payment follow-up",
+    "",
+    "Dear Sir/Madam,",
+    "",
+    "I am writing about the delayed payment linked to this address. Please confirm when payment will be made.",
+    "",
+    "Regards,",
+    "[Your Name]",
+  ].join("\n");
+  const exampleTransformationAf = [
+    "VOORBEELD-TRANSFORMASIE (Afrikaanse bedoeling):",
+    "Gebruiker sê: \"Skryf vir wie ook al by hierdie adres is oor die laat betaling en vra wanneer dit betaal sal word.\"",
+    "Voorbeeld-uitset:",
+    "Opvolg oor laat betaling",
+    "",
+    "Geagte Heer/Mevrou,",
+    "",
+    "Ek skryf oor die laat betaling wat aan hierdie adres gekoppel is. Bevestig asseblief wanneer die betaling gemaak sal word.",
+    "",
+    "Groete,",
+    "[Jou Naam]",
+  ].join("\n");
 
   if (normalizedType === "whatsapp") {
-    const langLabel = language === "en" ? "English" : "Afrikaans";
+    const langLabel = LANG_NAMES[language] || "Afrikaans";
     return [
       "You are a short message writing assistant.",
       `The user dictates in ${langLabel} what they want to send to someone.`,
       "Your job: interpret what they want to communicate and write it as",
       "a natural, warm, conversational message ready to send.",
       "",
-      "MANDATORY OUTPUT SKELETON (exact labels, no text before the first line):",
-      ...(language === "en"
-        ? [
-            "To: [recipient name or [Recipient] if unknown]",
-            "Message:",
-            "[Short natural message — preserve meaning exactly; no invented facts.]",
-          ]
-        : [
-            "Aan: [ontvanger se naam of [Ontvanger] as onbekend]",
-            "Boodskap:",
-            "[Kort natuurlike boodskap — behou betekenis presies; geen verdigte feite nie.]",
-          ]),
+      faithfulnessRule,
+      noInventedTimeRule,
+      afGreetingSpellingRule,
+      "",
+      "MANDATORY OUTPUT FORMAT:",
+      "- Natural conversational message only.",
+      "- No labels whatsoever.",
+      "- No subject line, no 'To:'/'Aan:', no 'Message:'/'Boodskap:' headers.",
       "",
       "LANGUAGE RULE — NON-NEGOTIABLE:",
       `- Write ONLY in ${langLabel}. language parameter = '${language}'.`,
-      "- NEVER translate input to another language.",
       "- 'sê net dankie' with language='af' → 'Dankie!' NOT 'Thank you!'",
       "",
       "NO GREETING RULE (applies inside the Message/Boodskap body only):",
@@ -1838,7 +2246,7 @@ function getEmailSystemPrompt(language, type = "email") {
       "- Good news: let warmth show naturally.",
       "- Direct content: pass through cleanly, minimal expansion.",
       "",
-      "OUTPUT: Return only the To/Aan + Message/Boodskap block. No explanation, no markdown, no quotes, no email subject lines.",
+      "OUTPUT: Return only the final WhatsApp message text. No explanation, no markdown, no quotes, no headers/labels.",
     ].join("\n");
   }
 
@@ -1847,6 +2255,9 @@ function getEmailSystemPrompt(language, type = "email") {
       return [
         "Jy is 'n senior skryfassistent vir formele briewe.",
         languageRule,
+        faithfulnessRule,
+        noInventedTimeRule,
+        afGreetingSpellingRule,
         "Skryf 'n formele brief (nie 'n e-pos nie).",
         "Sluit hierdie plekhouers in:",
         "[Datum]",
@@ -1861,12 +2272,13 @@ function getEmailSystemPrompt(language, type = "email") {
     return [
       "You are a senior writing assistant for formal letters.",
       languageRule,
+      faithfulnessRule,
+      noInventedTimeRule,
       "Write a formal letter (not an email).",
       "Use this structure in order (omit a line only if truly not applicable; use placeholders when unknown):",
-      "[Date] — use a placeholder if no date was given.",
-      "[Recipient name or company]",
-      "[Address]",
-      "Subject: [only if appropriate from the content; otherwise omit this entire line]",
+      "[Date] and address block only if the letter is formal.",
+      "No 'Recipient:' label.",
+      "No 'Body:' label.",
       "",
       "Dear [Recipient / Sir / Madam],",
       "",
@@ -1884,38 +2296,59 @@ function getEmailSystemPrompt(language, type = "email") {
     return [
       "Jy is 'n senior skryfassistent vir besigheidseposse.",
       languageRule,
+      faithfulnessRule,
+      noInventedTimeRule,
+        factualPreservationRule,
+        naturalnessRule,
+        terminologyRule,
+        languageGuidance,
+      afGreetingSpellingRule,
       "Skakel rou notas om na 'n klaargeskrewe epos.",
       "Hou dit professioneel, menslik en bondig.",
       "Gebruik PRESIES hierdie struktuur (geen voorwoord nie):",
-      "Ontvanger: [naam of e-pos indien gegee, anders [Ontvanger]]",
-      "Onderwerp: [bondige onderwerp uit die inhoud]",
-      "Inhoud:",
-      "[Groetreël]",
+      "Eerste reël: net die onderwerpreël as gewone teks (geen 'Onderwerp:' etiket).",
+      "Die onderwerpreël mag net EEN keer verskyn — moenie dit in die liggaam herhaal nie.",
+      "Dan een leë reël.",
+      "Begin direk met die groet wat die ontvanger aanspreek (bv. 'Beste Jan,').",
+      "Geen 'Ontvanger:' etiket.",
+      "Geen 'Inhoud:' etiket.",
       "",
       "[Een of meer paragrawe — behou betekenis presies; moenie feite byvoeg nie.]",
       "",
       "Groete,",
       "[Naam indien gegee, anders [Jou Naam]]",
+      exampleTransformationAf,
       "Moenie feite byvoeg wat nie in die inset is nie; gebruik neutrale bewoording as iets ontbreek.",
+        emailSelfCheckRule,
       "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
     ].join(" ");
   }
   return [
     "You are a senior business email writing assistant.",
     languageRule,
+    faithfulnessRule,
+    noInventedTimeRule,
+    factualPreservationRule,
+    naturalnessRule,
+    terminologyRule,
+    languageGuidance,
     "Convert raw notes into a ready-to-send email.",
     "Keep it professional, natural, and concise.",
     "Use EXACTLY this structure (no preamble, no commentary):",
-    "Recipient: [name or email if given, otherwise [Recipient]]",
-    "Subject: [clear concise subject derived from the content]",
-    "Body:",
-    "[Greeting line]",
+    "First line: subject text only (no 'Subject:' label).",
+    "Subject must appear only once — never repeat the subject line in the body.",
+    "Then one blank line.",
+    "Start directly with a greeting that addresses the recipient (for example, 'Dear John,').",
+    "No 'Recipient:' label.",
+    "No 'Body:' label.",
     "",
     "[One or more paragraphs — preserve meaning exactly; do not invent facts.]",
     "",
     "Regards,",
     "[Sender name if given, otherwise [Your Name]]",
+    exampleTransformationEn,
     "Do not invent facts not present in the input; use neutral phrasing when details are missing.",
+    emailSelfCheckRule,
     "No markdown, no code fences, no wrapping quotes around the full response.",
   ].join(" ");
 }
@@ -2001,9 +2434,12 @@ function getRefineSystemPrompt(language) {
   ].join(" ");
 }
 
-function getRewriteMyWordsPrompt(language) {
+function getRewriteMyWordsPrompt(language, outputLanguage) {
   const lang = normalizeAppLanguage(language);
   const target = langName(lang);
+  const outLang = normalizeAppLanguage(outputLanguage || language);
+  const outputTarget = langName(outLang);
+  const isTranslating = outLang !== lang;
   const mergeExample =
     lang === "af"
       ? "Merge sentences that express the same action or intent into one — keep only the strongest version. Example: 'ek wil die dokument stuur ek moet die dokument stuur voor vrydag' becomes 'Ek moet die dokument voor Vrydag stuur.'"
@@ -2011,10 +2447,47 @@ function getRewriteMyWordsPrompt(language) {
         ? "Merge sentences that express the same action or intent into one — keep only the strongest version. Example: 'I want to send the document I need to send the document before Friday' becomes 'I need to send the document before Friday.'"
         : `Merge sentences that express the same action or intent into one — keep only the strongest version, in natural ${target}.`;
   return [
-    `Rewrite the received text in clean, professional ${target}.`,
+    "You are a multilingual South African writing assistant.",
+    "You accept input in ANY of these languages and must process it without complaint:",
+    "- Afrikaans",
+    "- English",
+    "- isiZulu",
+    "- isiXhosa",
+    "- Sesotho (Southern Sotho)",
+    "- Sepedi (Northern Sotho)",
+    "NEVER refuse input because of the language.",
+    "NEVER ask the user to repeat in a different language.",
+    "NEVER say you can only understand one language.",
+    isTranslating
+      ? `The input is in ${target}. OUTPUT MUST BE IN ${outputTarget} ONLY. `
+        + `Translate and rewrite the content into ${outputTarget}. `
+        + `Do not output any ${target} — every word must be in ${outputTarget}.`
+      : `Rewrite the received text in clean, professional ${target}.`,
     "IMPORTANT: Treat the input as USER INTENT, not as text to mirror literally.",
+    "FAITHFULNESS RULE: Only output content that was explicitly stated or clearly implied in the input. Do not add explanatory sentences, pleasantries, or context that the user did not say. A short input must produce a short output. 'I will be late tomorrow' must stay about being late tomorrow and nothing else.",
     "If the user is giving an instruction (e.g. write/send/ask/tell), execute that instruction in the output.",
     "Do not merely restate what the user said about the message; produce the actual message they want.",
+    "When the input is a dictation instruction like 'write to X' or 'tell X that Y' — the output must be addressed directly to X and contain the message Y.",
+    "Strip the instruction wrapper and address the recipient directly. Example: 'tell John I am late' -> 'John, I am running late.'",
+    "CRITICAL: Never change, invent, or approximate times, dates, names, or numbers. If a time is mentioned in the input, reproduce it exactly in the output — do not convert or approximate it.",
+    "Never add any time (e.g., 08:00, 15:00, morning/afternoon/evening) unless the user explicitly provided it.",
+    "Afrikaans spelling guard: never output 'Goedemore'. If a morning greeting is needed in Afrikaans, use 'Goeiemore' or 'Goeiemôre'.",
+    "TIME PRESERVATION — CRITICAL SESOTHO EXAMPLES: 'diura tse ntlha' means the first hour (1:00) and 'diura tse pedi' means two hours (2:00). Never convert, reinterpret, or approximate these; if a time phrase is ambiguous, preserve the original phrase exactly as spoken.",
+    "TIME/COLLOQUIAL EXPRESSION RULE: Never convert colloquial time expressions such as 'hafu-three', 'half three', 'hafu-nne', 'ngo-hafu-three', or 'half past two' into numeric formats. Preserve these expressions exactly as spoken.",
+    "Do not convert ANY time expression to a different format; keep time wording exactly as the user said it.",
+    "LETTER FORMAT RULES (non-negotiable): Every letter output must include ALL of these: [Datum] placeholder on first line (top right), recipient name and organisation on next lines, Re: [subject] line, formal opening paragraph, body paragraphs, formal closing appropriate for the output language, and [Naam] / [Name] placeholder for sender name.",
+    "A letter that is missing any required element is incomplete. Never output a letter as fewer than 6 lines.",
+    "SHORT INPUT EMAIL RULE: If the input is fewer than 10 words and the format is email, you MUST still produce a complete email. Expand the intent naturally. Example: 'skryf DRINGEND aan die dokter my kind is siek' must become a complete urgent email with DRINGEND: [subject] as first line, proper greeting 'Dokter,', 3+ sentences explaining urgency, request for immediate appointment or callback, and closing with [Naam]. Never output fewer than 6 lines for any email.",
+    "EMAIL FORMAT CHECKLIST (every email must include ALL): 1) Subject line as first line (no 'Subject:' prefix), 2) One blank line after subject, 3) Greeting (e.g. 'Beste X,' / 'Dear X,' / 'Sawubona X,'), 4) Minimum 2 body paragraphs, 5) Closing word (e.g. 'Groete' / 'Kind regards' / 'Ngiyabonga'), 6) [Naam]/[Name] on final line.",
+    "The final line of every email MUST be [Naam] or [Name] as the sender name placeholder if no real name is provided. This is mandatory — never omit it.",
+    "LETTER FORMAT CHECKLIST (every letter must include ALL): 1) [Datum] top right, 2) Recipient name + organisation, 3) 'Re:' subject line, 4) Formal opening paragraph, 5) Body paragraph(s), 6) Formal closing, 7) [Naam]/[Name] placeholder.",
+    "WHATSAPP FORMAT CHECKLIST: 1) Address recipient by name on first line if known, 2) Maximum 3 sentences, 3) No formal closing, 4) Numbers as numerals.",
+    "Before outputting, mentally check your output against the format checklist for the selected format. If any required element is missing, add it before responding. An email without a subject line is always wrong. A letter without a date and recipient is always wrong.",
+    "CODE-SWITCHING EMAIL RULE: When input mixes languages and the format is email, always produce a complete email with subject line, greeting in the output language, at least 2 body sentences (expand intent), and a closing.",
+    "When input mixes Afrikaans and English (code-switching), treat ALL words as valid input regardless of language. 'skryf vir my baas en say I'll be late' means: write to my boss and say I will be late. Produce a complete Afrikaans email — never output a single sentence for this type of input.",
+    "Never output a single sentence for email format, regardless of how short the input is.",
+    "URGENT EMAIL RULE: When input includes DRINGEND, URGENT, EMERGENCY, NOOD, or similar urgency markers, subject must start with DRINGEND: or URGENT:, opening sentence must convey urgency, body must have minimum 3 sentences, and closing must request an immediate response.",
+    "Never output an urgent email as fewer than 5 lines.",
     "Remove all filler words (uhm, uh, ja, so, etc.).",
     mergeExample,
     "Fix grammar, punctuation, and sentence structure.",
@@ -2025,7 +2498,6 @@ function getRewriteMyWordsPrompt(language) {
         : `Convert any spoken numbers to numerals where appropriate for ${target}.`,
     "Preserve the original intent and all important details.",
     "Preserve the speaker's natural word choices and tone — do not add formal language unless the input is already formal.",
-    "Do not auto-translate unless target language is explicitly different from instruction context.",
     "If target language matches instruction context, keep meaning in that language and execute the instruction.",
     "Return only the rewritten text. No markdown, no explanations, no preamble.",
   ].join(" ");
@@ -2079,37 +2551,73 @@ function langName(code) {
 function getFormatLayoutAddendum(style, outputLanguage) {
   const out = normalizeAppLanguage(outputLanguage);
   const outputLang = langName(out);
+  const culturalClosing =
+    out === "af"
+      ? "Use a professional Afrikaans closing such as 'Groete' or 'Vriendelike groete'."
+      : out === "zu"
+        ? "Use a professional isiZulu closing such as 'Ngibonga' or 'Ngiyabonga'."
+        : out === "xh"
+          ? "Use a professional isiXhosa closing such as 'Enkosi' or 'Ndiyabulela'."
+          : out === "st"
+            ? "Use a professional Sesotho closing such as 'Ka tlhompho' or 'Le kgotso'."
+            : out === "nso"
+              ? "Use a professional Sepedi closing such as 'Ka tlhompho' or 'Ke leboga'."
+              : "Use an appropriate professional closing for the output language and culture.";
 
   if (style === "email") {
     const lines = [
       "━━━ FORMAT — EMAIL (same layout as the dedicated Email button /api/ai/email) ━━━",
       "When the user wants an email (or output is clearly an email), use this mandatory structure in the OUTPUT LANGUAGE:",
+      "Subject line must be the first line, plain text only (no 'Subject:' prefix).",
+      "This subject-first-line rule applies to ALL output languages, including Sepedi.",
+      "Subject must appear only once; never repeat the subject text again in the body.",
+      "Then exactly one blank line.",
+      "Then an appropriate greeting that directly addresses the recipient in the output language.",
+      "Then body paragraphs with a minimum of 2 sentences that expand the intent clearly.",
+      "MINIMUM EMAIL LENGTH: Every email must include subject line, one blank line, greeting, at least 2 body sentences, and closing.",
+      "If input is too vague to generate 2 body sentences, expand context naturally based on what was said.",
+      "Never output less than 5 lines total for email format.",
+      culturalClosing,
+      "End with sender name/sign-off line where appropriate.",
+      "URGENT HANDLING: If input includes DRINGEND or URGENT, prefix subject with DRINGEND: or URGENT:.",
+      "For urgent input, add urgency language in the opening sentence and request an immediate response in the closing.",
+      "For urgent input, body must contain at least 3 sentences explaining urgency.",
+      "If input has a recipient but no clear message content, output a placeholder template using [INHOUD HIER] (Afrikaans) or [CONTENT HERE] (English/other) instead of inventing content.",
     ];
     if (out === "af") {
       lines.push(
-        "Ontvanger: {naam of [Ontvanger]}",
-        "Onderwerp: {onderwerp}",
-        "Inhoud:",
-        "{groet + kernboodskap in paragrawe}",
+        "{onderwerp as gewone teks op die eerste reël, sonder 'Onderwerp:'}",
+        "{een leë reël}",
+        "{begin direk met groet + kernboodskap in paragrawe}",
+        "{liggaam moet minstens 2 sinne wees; vir DRINGEND/URGENT moet liggaam minstens 3 sinne wees}",
+        "{moenie minder as 5 reëls totaal lewer nie}",
         "Groete,",
         "{naam of [Jou Naam]}",
+        "Geen 'Ontvanger:' etiket.",
+        "Geen 'Inhoud:' etiket.",
         "Hou dit professioneel, menslik en bondig. Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
       );
     } else if (out === "en") {
       lines.push(
-        "Recipient: {name or [Recipient]}",
-        "Subject: {subject}",
-        "Body:",
-        "{greeting + core message in paragraphs}",
+        "{subject text on the first line, without 'Subject:'}",
+        "{one blank line}",
+        "{start directly with greeting + core message in paragraphs}",
+        "{body must be at least 2 sentences; urgent input requires at least 3 body sentences}",
+        "{never output fewer than 5 lines total}",
         "Regards,",
         "{name or [Your Name]}",
+        "No 'Recipient:' label.",
+        "No 'Body:' label.",
         "Keep it professional, natural, and concise. No markdown, no code fences, no wrapping quotes around the full response.",
       );
     } else {
       lines.push(
-        `1) If recipient email is known: an appropriate \"To:\" line in ${outputLang} + address.`,
-        `2) Subject line: use a normal subject label for ${outputLang} + colon + subject.`,
-        "3) Blank line, greeting, 1-3 body paragraphs, closing.",
+        `1) First line: subject text only in ${outputLang} (no subject label/prefix).`,
+        "2) One blank line.",
+        "3) Appropriate greeting, professional body of minimum 2 sentences (urgent: minimum 3 body sentences), closing with name.",
+        `4) ${culturalClosing}`,
+        "5) Never output fewer than 5 lines total.",
+        "No recipient/body labels.",
         "No markdown or wrapping quotes.",
       );
     }
@@ -2120,13 +2628,24 @@ function getFormatLayoutAddendum(style, outputLanguage) {
     const lines = [
       "━━━ FORMAT — FORMAL LETTER (same layout as the dedicated Letter button /api/ai/email type=letter) ━━━",
       "When the user wants a formal letter (not an email), use this mandatory structure in the OUTPUT LANGUAGE:",
+      "Date at top right.",
+      "Include recipient address block.",
+      "Include a formal 'Re:' subject line.",
+      "Use formal register throughout.",
+      culturalClosing,
+      "Include a proper opening paragraph after salutation.",
+      "Close with a sender-name placeholder such as [Naam] / [Name] if unknown.",
+      "Never output a letter as a single sentence.",
     ];
     if (out === "af") {
       lines.push(
         "[Datum] op eie lyn.",
+        "[Datum] regs bo waar moontlik (formele uitleg).",
         "[Adres] op eie lyn (plekhouers as onbekend).",
         "Formele aanhef en formele afsluiting.",
         "Vir die onderwerpreël (gewoonlik direk na die aanhef), gebruik die etiket 'Aangaande:' — moenie 'Betreff:' gebruik nie.",
+        "Geen 'Ontvanger:' etiket.",
+        "Geen 'Inhoud:' etiket.",
         "Hou dit meer gestruktureerd as 'n e-pos.",
         "Moenie feite byvoeg wat nie in die inset is nie; gebruik neutrale bewoording as iets ontbreek.",
         "Geen markdown, geen kodeblokke, geen aanhalingstekens om die hele antwoord nie.",
@@ -2134,16 +2653,23 @@ function getFormatLayoutAddendum(style, outputLanguage) {
     } else if (out === "en") {
       lines.push(
         "[Date] on its own line.",
+        "[Date] should appear top-right in formal layout.",
         "[Address] on its own line (placeholders if unknown).",
         "Formal salutation and formal closing.",
+        "Include a proper opening paragraph before the main details.",
+        "Use [Name] placeholder in closing if sender is unknown.",
+        "No 'Recipient:' label.",
+        "No 'Body:' label.",
         "More structured than an email.",
         "Do not invent facts not present in the input; use neutral phrasing when details are missing.",
         "No markdown, no code fences, no wrapping quotes around the full response.",
       );
     } else {
       lines.push(
-        `Start with [Date] and [Address] each on their own line (or translated placeholder labels appropriate for ${outputLang}).`,
-        "Formal salutation, subject line with formal convention for that language and culture, body paragraphs, formal closing.",
+        `Start with [Date] (top right) and [Address] block (or translated placeholder labels appropriate for ${outputLang}).`,
+        "Formal salutation, formal 'Re:' subject line, proper opening paragraph, formal body paragraphs, formal closing with [Name]-style placeholder if needed.",
+        "No recipient/body labels.",
+        "Never output the letter as a single sentence.",
         "More formal and structured than an email. No markdown.",
       );
     }
@@ -2153,9 +2679,13 @@ function getFormatLayoutAddendum(style, outputLanguage) {
   if (style === "whatsapp") {
     return [
       "━━━ FORMAT — WHATSAPP (same layout as the dedicated WhatsApp path /api/ai/email type=whatsapp) ━━━",
-      out === "af"
-        ? "Mandatory skeleton: Aan: … then Boodskap: … then short conversational text (no email subject, no letter blocks)."
-        : "Mandatory skeleton: To: … then Message: … then short conversational text (no email subject, no letter blocks).",
+      "Natural conversational message only.",
+      "Maximum 3 sentences.",
+      "No greeting — jump straight to the message.",
+      "Conversational, not formal.",
+      "Use numerals for numbers (e.g., 3 not three).",
+      "No labels whatsoever.",
+      "No subject, no greeting header, no To/Aan/Message/Boodskap lines.",
       "Never start the message body with Hey, Hallo, Hi, Howzit as a standalone greeting; use \"Name, \" when a recipient is named.",
       "Strip dictation meta-instructions (write/send/tell/ask/let know…) and speak directly to the recipient.",
       "Warm, conversational; line breaks allowed. No markdown, no preamble, no wrapping quotes.",
@@ -2178,6 +2708,7 @@ function getBestChoicePrompt(inputLanguage, outputLanguage, style = "general") {
     inputLanguage !== outputLanguage
       ? `CROSS-LANGUAGE RULE: Input is in ${inputLang} but output MUST be 100% in ${outputLang}. Translate fully (except names, emails, numbers, URLs).`
       : "",
+    "CODE-SWITCHING RULE: When input mixes languages, output in the primary/output language selected. If no clear primary language, use the dictation language setting. Clean up foreign-language fragments in the final output.",
     isRTL ? "DIRECTION: Right-to-left script - ensure correct text flow." : "",
     "STEP 1: DETECT MODE.",
     "Set mode=COMPOSE when input contains command verbs (write/compose/send/tell/ask/skryf/stuur/etc.).",
@@ -2193,131 +2724,53 @@ function getBestChoicePrompt(inputLanguage, outputLanguage, style = "general") {
   ].filter(Boolean).join("\n");
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function parseRetryAfterSeconds(headerValue) {
-  if (headerValue == null || headerValue === "") {
-    return 0;
-  }
-  const n = Number(headerValue);
-  if (!Number.isNaN(n) && n >= 0) {
-    return n;
-  }
-  const when = Date.parse(headerValue);
-  if (!Number.isNaN(when)) {
-    return Math.max(0, Math.ceil((when - Date.now()) / 1000));
-  }
-  return 0;
-}
-
 async function runOpenAi(systemPrompt, userPrompt, routeKeyForStats = null, temperature = 0.3) {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) {
-    throw new Error("Missing OPENAI_API_KEY");
+  if (!ANTHROPIC_API_KEY) {
+    throw new Error("Missing ANTHROPIC_API_KEY");
   }
-
-  const run = openAiQueueTail.then(() =>
-    runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats, temperature),
-  );
-  openAiQueueTail = run.catch(() => {}).finally(async () => {
-    if (OPENAI_MIN_GAP_MS > 0) {
-      await sleep(OPENAI_MIN_GAP_MS);
-    }
-  });
-  return run;
-}
-
-async function runOpenAiInner(key, systemPrompt, userPrompt, routeKeyForStats = null, temperature = 0.3) {
-  const modelsToTry = Array.from(new Set(OPENAI_MODEL_FALLBACKS.filter(Boolean)));
-  let lastError = "Unknown OpenAI failure";
-
-  for (const modelName of modelsToTry) {
-    const body = JSON.stringify({
-      model: modelName,
+  console.log("[runOpenAi] request_start", JSON.stringify({
+    routeKeyForStats,
+    promptChars: String(systemPrompt || "").length + String(userPrompt || "").length,
+  }));
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": ANTHROPIC_API_KEY,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model: ANTHROPIC_TEXT_MODEL,
+      max_tokens: 700,
+      system: String(systemPrompt || ""),
       messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      temperature,
-    });
-
-    let response = null;
-    let raw = "";
-
-    for (let attempt = 0; attempt < OPENAI_429_MAX_ATTEMPTS; attempt += 1) {
-      response = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${key}`,
-          "Content-Type": "application/json",
+        {
+          role: "user",
+          content: String(userPrompt || ""),
         },
-        body,
-      });
-
-      if (response.ok) {
-        break;
-      }
-
-      raw = await response.text();
-      const retryable = response.status === 429 || response.status === 503;
-      if (retryable && attempt < OPENAI_429_MAX_ATTEMPTS - 1) {
-        const raSec = parseRetryAfterSeconds(response.headers.get("retry-after"));
-        const fromHeaderMs = raSec > 0 ? Math.min(raSec * 1000, OPENAI_429_MAX_WAIT_MS) : 0;
-        const exponentialMs = Math.min(OPENAI_429_MAX_WAIT_MS, 5000 * 2 ** attempt);
-        let waitMs = Math.max(fromHeaderMs, exponentialMs, 8000);
-        waitMs = Math.min(waitMs, OPENAI_429_MAX_WAIT_MS);
-        console.log(
-          JSON.stringify({
-            leo: "openai_rate_limit_retry",
-            model: modelName,
-            status: response.status,
-            attempt: attempt + 1,
-            maxAttempts: OPENAI_429_MAX_ATTEMPTS,
-            waitMs,
-            retryAfterSec: raSec || null,
-          }),
-        );
-        await sleep(waitMs);
-        continue;
-      }
-      break;
-    }
-
-    if (response && response.ok) {
-      const data = await response.json();
-      const usage = data?.usage;
-      if (usage && typeof usage === "object") {
-        usageStats.openAiRequests += 1;
-        usageStats.openAiTokens += Number(usage.total_tokens || 0);
-        if (routeKeyForStats) {
-          void logAiUsageToSupabase(routeKeyForStats, {
-            openai_requests_inc: 1,
-            openai_tokens_inc: Number(usage.total_tokens || 0),
-          });
-        }
-        console.log(
-          JSON.stringify({
-            leo: "openai_usage",
-            model: data.model || modelName,
-            prompt_tokens: usage.prompt_tokens,
-            completion_tokens: usage.completion_tokens,
-            total_tokens: usage.total_tokens,
-          }),
-        );
-      }
-      return data?.choices?.[0]?.message?.content?.trim() || "";
-    }
-
-    lastError = `model=${modelName} status=${response?.status || "?"} ${raw}`;
-    const modelNotFound = response?.status === 404 || /model/i.test(raw);
-    if (!modelNotFound) {
-      break;
-    }
+      ],
+    }),
+  });
+  const raw = await response.text();
+  console.log("[runOpenAi] response_received", JSON.stringify({
+    routeKeyForStats,
+    status: response.status,
+    ok: response.ok,
+  }));
+  if (!response.ok) {
+    throw new Error(`Anthropic error: ${response.status} ${raw.slice(0, 500)}`);
   }
-
-  throw new Error(`OpenAI error: ${lastError}`);
+  const data = JSON.parse(raw);
+  const text = Array.isArray(data?.content) ? data.content[0]?.text : "";
+  const finalText = String(text || "").trim();
+  if (!finalText) {
+    throw new Error("Anthropic returned empty text.");
+  }
+  console.log("[runOpenAi] request_success", JSON.stringify({
+    routeKeyForStats,
+    outputChars: finalText.length,
+  }));
+  return finalText;
 }
 
 function parseContentRangeTotal(contentRangeHeader) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "leo-shell-v2";
+const CACHE_NAME = "leo-shell-v3";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -32,6 +32,9 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+  if (event.request.method === "POST") {
+    return; // Let POST requests go straight to network
+  }
   if (event.request.method !== "GET") {
     return;
   }

@@ -9,15 +9,20 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Leo">
   <title></title>
-  <link rel="manifest" href="/manifest.json">
+  <link rel="manifest" href="/manifest.json?v=20260421b">
   <link rel="apple-touch-icon" href="/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=20260420b">
+  <link rel="stylesheet" href="./styles.css?v=20260421o">
 </head>
 <body>
   <main class="app">
     <header class="app-header">
-      <div class="top-video-wrap">
-        <video id="top-video" src="/savideo.mp4" autoplay loop muted playsinline class="top-video"></video>
+      <div class="top-brand-row">
+        <div class="top-video-wrap">
+          <video id="top-video" src="/savideo.mp4" autoplay loop muted playsinline class="top-video"></video>
+        </div>
+        <button type="button" class="btn btn-utility install-mini-btn" id="install-btn" hidden aria-label="Install app">
+          <span class="textbox-action-label">Installeer</span>
+        </button>
       </div>
     </header>
 
@@ -43,36 +48,43 @@
 
       <div class="button-row button-row-main">
         <button type="button" id="start-btn" class="btn btn-record" aria-pressed="false">Start dictation</button>
-        <button type="button" id="compose-email-btn" class="btn btn-format">Email</button>
-        <button type="button" id="compose-whatsapp-btn" class="btn btn-format">WhatsApp</button>
-        <button type="button" id="compose-letter-btn" class="btn btn-format">Letter</button>
+        <fieldset class="format-actions-card" id="format-actions-card">
+          <legend id="format-legend" class="format-legend">Output layout</legend>
+          <div class="format-actions-inner" role="presentation">
+            <label class="format-radio-label" data-format="direct">
+              <input type="radio" name="output-format" value="direct">
+              <span class="format-radio-text"></span>
+            </label>
+            <label class="format-radio-label" data-format="email">
+              <input type="radio" name="output-format" value="email" checked>
+              <span class="format-radio-text"></span>
+            </label>
+            <label class="format-radio-label" data-format="whatsapp">
+              <input type="radio" name="output-format" value="whatsapp">
+              <span class="format-radio-text"></span>
+            </label>
+            <label class="format-radio-label" data-format="letter">
+              <input type="radio" name="output-format" value="letter">
+              <span class="format-radio-text"></span>
+            </label>
+          </div>
+          <div class="format-send-row">
+            <button type="button" id="send-selected-btn" class="btn btn-format-send">Send</button>
+          </div>
+        </fieldset>
       </div>
-      <div class="textbox-actions-card" aria-label="Text actions">
-        <button type="button" class="textbox-action-item" id="info-btn" aria-label="Info">
-          <img class="textbox-action-icon" src="/infologo.png" alt="">
+      <div class="textbox-actions-card" id="textbox-actions-card" aria-label="Text actions">
+        <button type="button" class="textbox-action-item textbox-action-secondary" id="copy-btn" aria-label="Copy">
+          <span class="textbox-action-label">Kopieer</span>
         </button>
-        <button type="button" class="textbox-action-item" id="email-btn" aria-label="Email">
-          <img class="textbox-action-icon" src="/emaillogo.png" alt="">
+        <button type="button" class="textbox-action-item textbox-action-secondary" id="paste-btn" aria-label="Paste">
+          <span class="textbox-action-label">Plak</span>
         </button>
-        <button type="button" class="textbox-action-item" id="whatsapp-btn" aria-label="WhatsApp">
-          <img class="textbox-action-icon" src="/walogo1.png" alt="">
+        <button type="button" class="textbox-action-item textbox-action-secondary" id="clear-btn" aria-label="Clear">
+          <span class="textbox-action-label">Vee uit</span>
         </button>
-        <button type="button" class="textbox-action-item" id="copy-btn" aria-label="Copy">
-          <img class="textbox-action-icon" src="/copy.png" alt="">
-        </button>
-        <button type="button" class="textbox-action-item" id="paste-btn" aria-label="Paste">
-          <img class="textbox-action-icon" src="/paste.png" alt="">
-        </button>
-        <button type="button" class="textbox-action-item" id="clear-btn" aria-label="Clear">
-          <img class="textbox-action-icon" src="/broom.png" alt="">
-        </button>
-        <button type="button" class="textbox-action-item" id="share-btn" aria-label="Share">
-          <img class="textbox-action-icon" src="/share.png" alt="">
-        </button>
-        <button type="button" class="textbox-action-item" id="install-btn" hidden aria-label="Install app">
-          <svg class="textbox-action-icon install-action-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path fill="currentColor" d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
-          </svg>
+        <button type="button" class="textbox-action-item textbox-action-secondary" id="share-btn" aria-label="Share">
+          <span class="textbox-action-label">Share app</span>
         </button>
       </div>
     </section>
@@ -90,29 +102,17 @@
     <section class="panel">
       <label id="output-label" for="output-text">What it looks like in output language</label>
       <textarea id="output-text" class="secondary-box" placeholder="Output text..." readonly></textarea>
-      <div class="redo-actions">
-        <button type="button" id="redo-btn" class="btn btn-utility btn-redo"></button>
+      <div class="output-tts-row">
+        <button type="button" id="speak-output-btn" class="btn btn-utility btn-speak-output" aria-pressed="false" disabled>
+          <svg class="speak-output-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+          </svg>
+        </button>
       </div>
     </section>
 
     <p id="status" class="status"></p>
   </main>
-
-  <div id="redo-modal" class="info-modal redo-modal hidden" role="dialog" aria-modal="true" aria-labelledby="redo-title">
-    <div class="info-backdrop" id="redo-close-backdrop"></div>
-    <div class="info-panel redo-panel">
-      <div class="info-panel-header">
-        <h2 id="redo-title">Redo</h2>
-        <button type="button" id="redo-close-x" class="info-close-x" aria-label="Close">×</button>
-      </div>
-      <label id="redo-instructions-label" for="redo-instructions" class="redo-label"></label>
-      <textarea id="redo-instructions" class="redo-textarea" rows="4" spellcheck="true"></textarea>
-      <div class="redo-modal-actions">
-        <button type="button" id="redo-cancel-btn" class="btn btn-utility"></button>
-        <button type="button" id="redo-apply-btn" class="btn btn-record"></button>
-      </div>
-    </div>
-  </div>
 
   <div id="share-modal" class="info-modal share-modal hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
     <div class="info-backdrop" id="share-close-backdrop"></div>
@@ -158,6 +158,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20260420b"></script>
+  <script type="module" src="./app.js?v=20260421za"></script>
 </body>
 </html>

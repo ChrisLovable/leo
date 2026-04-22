@@ -17,8 +17,13 @@ export async function transcribeAudio(audioBlob, dictateLang = "af") {
   return data.text || "";
 }
 
-export async function writeEmailFromText(text, language, type = "email") {
-  return runAiEndpoint("/api/ai/email", { text, language, type });
+export async function writeEmailFromText(text, language, type = "email", outputLanguage) {
+  return runAiEndpoint("/api/ai/email", {
+    text,
+    language,
+    type,
+    outputLanguage: outputLanguage || language,
+  });
 }
 
 export async function getAnswerFromText(contextText, questionText, language) {
@@ -29,18 +34,16 @@ export async function refineAnswer(answerText, language) {
   return runAiEndpoint("/api/ai/refine", { answerText, language });
 }
 
-/** Refine existing AI output using extra user instructions (same output language). */
-export async function refineWithInstructions(currentText, instructions, language, format = "prose") {
-  return runAiEndpoint("/api/ai/refine-with-instructions", {
-    currentText,
-    instructions,
-    language,
-    format,
-  });
-}
-
-export async function rewriteMyWordsText(text, language) {
-  return runAiEndpoint("/api/ai/rewrite-my-words", { text, language });
+export async function rewriteMyWordsText(text, languageOrOptions) {
+  if (languageOrOptions && typeof languageOrOptions === "object") {
+    return runAiEndpoint("/api/ai/rewrite-my-words", {
+      text,
+      language: languageOrOptions.language || languageOrOptions.inputLanguage || "af",
+      outputLanguage: languageOrOptions.outputLanguage,
+      format: languageOrOptions.format,
+    });
+  }
+  return runAiEndpoint("/api/ai/rewrite-my-words", { text, language: languageOrOptions });
 }
 
 export async function rewriteBestChoiceText(text, languageOrOptions) {
@@ -55,24 +58,57 @@ export async function rewriteBestChoiceText(text, languageOrOptions) {
   return runAiEndpoint("/api/ai/rewrite-best-choice", { text, language: languageOrOptions });
 }
 
+function short(value, max = 180) {
+  const s = String(value ?? "");
+  return s.length > max ? `${s.slice(0, max)}...` : s;
+}
+
+function clientTraceId(prefix = "api") {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 async function runAiEndpoint(url, payload) {
+  const traceId = clientTraceId("client");
+  console.log(`[client][${traceId}] step_01 request_start`, {
+    url,
+    payload: {
+      ...payload,
+      text: short(payload?.text, 120),
+      contextText: short(payload?.contextText, 120),
+      answerText: short(payload?.answerText, 120),
+    },
+  });
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  console.log(`[client][${traceId}] step_02 response_received`, {
+    url,
+    status: response.status,
+    ok: response.ok,
+  });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const details = data.error || `HTTP ${response.status}`;
+    console.error(`[client][${traceId}] step_03 request_failed`, {
+      url,
+      details: short(details, 220),
+    });
     throw new Error(`AI versoek het misluk. ${details}`);
   }
+  console.log(`[client][${traceId}] step_03 request_success`, {
+    url,
+    textPreview: short(data?.text, 180),
+  });
   return data.text || "";
 }
 
-/** Normalize to API language tag; default Afrikaans. */
-function ttsRequestLanguage(language) {
+/** Language code for /api/tts (matches output-language radios: af, en, xh, zu, nso, st). */
+export function ttsRequestLanguage(language) {
   const raw = String(language ?? "af").trim().toLowerCase();
-  return raw === "en" ? "en" : "af";
+  const allowed = new Set(["af", "en", "xh", "zu", "nso", "st"]);
+  return allowed.has(raw) ? raw : "af";
 }
 
 /** Document quality rating via Anthropic (server uses ANTHROPIC_API_KEY). */
@@ -94,7 +130,7 @@ export async function rateDocument({ input, output, format, language }) {
   return data;
 }
 
-/** Google Cloud TTS (MP3). Server needs GOOGLE_TTS_API_KEY; voice follows `language` ("af" | "en"). */
+/** TTS as MP3. Server prefers ElevenLabs when ELEVENLABS_API_KEY is set, else Google Cloud TTS. */
 export async function fetchTtsMpeg(text, language = "af") {
   const response = await fetch("/api/tts", {
     method: "POST",
@@ -103,7 +139,7 @@ export async function fetchTtsMpeg(text, language = "af") {
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    const details = data.error || `HTTP ${response.status}`;
+    const details = data.message || data.error || `HTTP ${response.status}`;
     throw new Error(details);
   }
   return response.blob();

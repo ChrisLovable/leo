@@ -1,16 +1,13 @@
-import { refineWithInstructions, rewriteBestChoiceText, rewriteMyWordsText, writeEmailFromText } from "./api.js";
-import { detectRequestedFormatFromTranscript } from "./formatDetect.js";
+import { rewriteMyWordsText, writeEmailFromText, fetchTtsMpeg } from "./api.js?v=20260421c";
 
 const dictationOptionsEl = document.getElementById("dictation-options");
 const outputOptionsEl = document.getElementById("output-options");
 
 const startBtn = document.getElementById("start-btn");
-const composeEmailBtn = document.getElementById("compose-email-btn");
-const composeWhatsappBtn = document.getElementById("compose-whatsapp-btn");
-const composeLetterBtn = document.getElementById("compose-letter-btn");
+const formatActionsCardEl = document.getElementById("format-actions-card");
+const formatLegendEl = document.getElementById("format-legend");
+const sendSelectedBtn = document.getElementById("send-selected-btn");
 const infoBtn = document.getElementById("info-btn");
-const emailBtn = document.getElementById("email-btn");
-const whatsappBtn = document.getElementById("whatsapp-btn");
 const copyBtn = document.getElementById("copy-btn");
 const pasteBtn = document.getElementById("paste-btn");
 const clearBtn = document.getElementById("clear-btn");
@@ -18,6 +15,7 @@ const shareBtn = document.getElementById("share-btn");
 const rawTextEl = document.getElementById("raw-text");
 const dictatedTextEl = document.getElementById("dictated-text");
 const outputTextEl = document.getElementById("output-text");
+const speakOutputBtn = document.getElementById("speak-output-btn");
 const statusEl = document.getElementById("status");
 const infoModalEl = document.getElementById("info-modal");
 const infoCloseBackdropEl = document.getElementById("info-close-backdrop");
@@ -25,15 +23,6 @@ const infoCloseXBtn = document.getElementById("info-close-x");
 const infoCloseBtnEl = document.getElementById("info-close-btn");
 const infoTitleEl = document.getElementById("info-title");
 const infoBodyEl = document.getElementById("info-body");
-const redoBtn = document.getElementById("redo-btn");
-const redoModalEl = document.getElementById("redo-modal");
-const redoCloseBackdropEl = document.getElementById("redo-close-backdrop");
-const redoCloseXBtn = document.getElementById("redo-close-x");
-const redoTitleEl = document.getElementById("redo-title");
-const redoInstructionsLabelEl = document.getElementById("redo-instructions-label");
-const redoInstructionsEl = document.getElementById("redo-instructions");
-const redoCancelBtn = document.getElementById("redo-cancel-btn");
-const redoApplyBtn = document.getElementById("redo-apply-btn");
 const installBtn = document.getElementById("install-btn");
 const installModalEl = document.getElementById("install-modal");
 const installCloseBackdropEl = document.getElementById("install-close-backdrop");
@@ -53,6 +42,7 @@ const shareAppNativeBtn = document.getElementById("share-app-native-btn");
 const shareWorkNativeBtn = document.getElementById("share-work-native-btn");
 const shareWorkCopyBtn = document.getElementById("share-work-copy-btn");
 const shareAppCopyLinkBtn = document.getElementById("share-app-copy-link-btn");
+const textboxActionsCardEl = document.getElementById("textbox-actions-card");
 
 const dictationLegendEl = document.getElementById("dictation-legend");
 const outputLegendEl = document.getElementById("output-legend");
@@ -70,9 +60,21 @@ let shouldGenerateAfterStop = false;
 let lastGenerateAt = 0;
 /** Set by `beforeinstallprompt` on Chromium; consumed after `prompt()`. */
 let deferredInstallPrompt = null;
+let speakAudio = null;
+let speakObjectUrl = null;
+let wakeLock = null;
 
 /** Loaded from `/locales/sa.json` */
 let LOCALES = null;
+
+function uiTrace(requestId, step, label, details = null) {
+  const prefix = `[ui][req-${requestId}] step_${String(step).padStart(2, "0")} ${label}`;
+  if (details == null) {
+    console.log(prefix);
+    return;
+  }
+  console.log(prefix, details);
+}
 
 const RECOGNITION_LOCALE = {
   af: "af-ZA",
@@ -82,6 +84,7 @@ const RECOGNITION_LOCALE = {
   nso: "nso-ZA",
   st: "st-ZA"
 };
+const DEFAULT_SUPPORTED_LANGUAGES = ["af", "en", "xh", "zu", "nso", "st"];
 
 function getRadios(name) {
   return Array.from(document.querySelectorAll(`input[name="${name}"]`));
@@ -111,32 +114,185 @@ function tt(key, fallback) {
   return text[key] || fallback;
 }
 
+/** Native tooltip + screen reader name (same string is fine for these controls). */
+function setAriaAndTitle(el, text) {
+  if (!el || text == null) return;
+  const s = String(text);
+  el.setAttribute("aria-label", s);
+  el.title = s;
+}
+
+/** Tooltip only (visible label is separate, e.g. compose format buttons). */
+function setTitleOnly(el, text) {
+  if (!el || text == null) return;
+  el.title = String(text);
+}
+
+function syncTitleWithVisibleLabel(el) {
+  if (!el) return;
+  el.title = String(el.textContent || "").trim();
+}
+
+function setButtonVisibleLabel(el, text) {
+  if (!el || text == null) return;
+  const labelNode = el.querySelector(".textbox-action-label");
+  if (labelNode) {
+    labelNode.textContent = String(text);
+    return;
+  }
+  el.textContent = String(text);
+}
+
+function uiButtonLabelsByLang(lang) {
+  const labels = {
+    en: { send: "Send", copy: "Copy", paste: "Paste", clear: "Clear", share: "Share app", install: "Install" },
+    af: { send: "Stuur", copy: "Kopieer", paste: "Plak", clear: "Vee uit", share: "Deel app", install: "Installeer" },
+    xh: { send: "Thumela", copy: "Kopa", paste: "Ncamathelisa", clear: "Cima", share: "Yabelana nge-app", install: "Faka" },
+    zu: { send: "Thumela", copy: "Kopisha", paste: "Namathisela", clear: "Sula", share: "Yabelana nge-app", install: "Faka" },
+    nso: { send: "Romela", copy: "Kopiša", paste: "Kgomaretša", clear: "Phumola", share: "Abelana ka app", install: "Tsenya" },
+    st: { send: "Romela", copy: "Kopitsa", paste: "Manamisa", clear: "Hlakola", share: "Arolelana app", install: "Kenya" },
+  };
+  return labels[lang] || labels.en;
+}
+
+function stopSpeakOutput() {
+  if (speakAudio) {
+    try {
+      speakAudio.pause();
+    } catch {
+      /* ignore */
+    }
+    speakAudio = null;
+  }
+  if (speakObjectUrl) {
+    try {
+      URL.revokeObjectURL(speakObjectUrl);
+    } catch {
+      /* ignore */
+    }
+    speakObjectUrl = null;
+  }
+  if (speakOutputBtn) speakOutputBtn.setAttribute("aria-pressed", "false");
+  updateSpeakOutputButtonState();
+}
+
+async function requestWakeLock() {
+  try {
+    if ("wakeLock" in navigator) {
+      wakeLock = await navigator.wakeLock.request("screen");
+    }
+  } catch (err) {
+    console.log("Wake lock failed:", err);
+  }
+}
+
+async function releaseWakeLock() {
+  if (wakeLock) {
+    await wakeLock.release();
+    wakeLock = null;
+  }
+}
+
+async function triggerTTS(text) {
+  const value = String(text || "").trim();
+  if (!value) return;
+  stopSpeakOutput();
+  const outputLang = selectedValue(getRadios("output-language"), defaultOutputLanguage());
+  setStatus(tt("ttsPlaying", "Generating speech…"));
+  try {
+    const blob = await fetchTtsMpeg(value, outputLang);
+    speakObjectUrl = URL.createObjectURL(blob);
+    speakAudio = new Audio(speakObjectUrl);
+    speakAudio.addEventListener("play", () => {
+      if (speakOutputBtn) speakOutputBtn.setAttribute("aria-pressed", "true");
+      syncSpeakOutputButtonLabels();
+      updateSpeakOutputButtonState();
+      setStatus("");
+    });
+    speakAudio.addEventListener("pause", () => {
+      if (speakOutputBtn) speakOutputBtn.setAttribute("aria-pressed", "false");
+      syncSpeakOutputButtonLabels();
+      updateSpeakOutputButtonState();
+    });
+    speakAudio.addEventListener("ended", () => {
+      stopSpeakOutput();
+      syncSpeakOutputButtonLabels();
+    });
+    speakAudio.addEventListener("error", () => {
+      setStatus(tt("ttsFailed", "Could not play audio."));
+      stopSpeakOutput();
+      syncSpeakOutputButtonLabels();
+    });
+    await speakAudio.play();
+  } catch (err) {
+    setStatus(String(err?.message || tt("ttsFailed", "Could not play audio.")));
+    stopSpeakOutput();
+    syncSpeakOutputButtonLabels();
+  }
+}
+
+function handleSharedContent() {
+  const params = new URLSearchParams(window.location.search);
+  const shared = params.get("shared");
+  if (!shared || !shared.trim()) return;
+
+  window.history.replaceState({}, "", window.location.pathname);
+
+  const rawEl = document.getElementById("raw-text");
+  if (rawEl) {
+    let value = shared;
+    try {
+      value = decodeURIComponent(shared);
+    } catch {
+      value = shared;
+    }
+    rawEl.value = value;
+    rawEl.dataset.finalText = value;
+    if (typeof autoSizeTextarea === "function") autoSizeTextarea(rawEl);
+  }
+
+  if (typeof setStatus === "function") {
+    setStatus("📨 Boodskap ontvang van WhatsApp");
+  }
+
+  setTimeout(() => {
+    const generateBtn = document.getElementById("start-btn");
+    if (generateBtn && !generateBtn.disabled) {
+      generateBtn.click();
+    }
+  }, 1000);
+}
+
+function updateSpeakOutputButtonState() {
+  if (!speakOutputBtn) return;
+  const hasText = outputTextEl.value.trim().length > 0;
+  const playing = Boolean(speakAudio && !speakAudio.paused);
+  speakOutputBtn.disabled = !hasText && !playing;
+}
+
+function syncSpeakOutputButtonLabels() {
+  if (!speakOutputBtn) return;
+  const playing = Boolean(speakAudio && !speakAudio.paused);
+  const label = playing ? tt("speakOutputStop", "Stop playback") : tt("speakOutputButton", "Listen to result");
+  setAriaAndTitle(speakOutputBtn, label);
+}
+
 function setStatus(message) {
   statusEl.textContent = message || "";
 }
 
-function setFormatButtonsDisabled(disabled) {
-  composeEmailBtn.disabled = disabled;
-  composeWhatsappBtn.disabled = disabled;
-  composeLetterBtn.disabled = disabled;
+function getOutputFormatRadios() {
+  return Array.from(document.querySelectorAll('input[name="output-format"]'));
 }
 
-function inferOutputFormatHint(text) {
-  const s = String(text || "").trim();
-  if (!s) return "prose";
-  const lower = s.toLowerCase();
-  if (/\b(to:|message:|aan:|boodskap:)\b/i.test(s)) return "whatsapp";
-  if (/\b(recipient:|subject:|body:|onderwerp:|ontvanger:)\b/i.test(s)) return "email";
-  if (/\b(dear |yours sincerely|geagte |best regards|kind regards|yours faithfully)\b/i.test(lower)) return "letter";
-  return "prose";
+function selectedOutputFormat() {
+  return selectedValue(getOutputFormatRadios(), "direct");
 }
 
-function updateRedoButtonState() {
-  if (!redoBtn) return;
-  const hasOutput = String(outputTextEl?.value || "").trim().length > 0;
-  const cooling = Date.now() - lastGenerateAt < 1200;
-  redoBtn.disabled =
-    isRecording || requestInFlight || Date.now() < rateLimitedUntil || cooling || !hasOutput;
+function setFormatRadiosDisabled(disabled) {
+  for (const radio of getOutputFormatRadios()) {
+    radio.disabled = disabled;
+  }
 }
 
 function isRunningAsInstalledApp() {
@@ -158,10 +314,11 @@ function isIosLikeDevice() {
   return false;
 }
 
-function canShowIosAddToHomeHints() {
-  if (!isIosLikeDevice()) return false;
-  if (deferredInstallPrompt) return false;
-  return true;
+function isIosSafari() {
+  const ua = navigator.userAgent || "";
+  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
+  return isIOS && isSafari;
 }
 
 function renderInstallIosBody() {
@@ -193,15 +350,8 @@ function updateInstallButtonVisibility() {
     installBtn.hidden = true;
     return;
   }
-  if (deferredInstallPrompt) {
-    installBtn.hidden = false;
-    return;
-  }
-  if (canShowIosAddToHomeHints()) {
-    installBtn.hidden = false;
-    return;
-  }
-  installBtn.hidden = true;
+  // Keep install button visible whenever app is not installed.
+  installBtn.hidden = false;
 }
 
 function openInstallIosModal() {
@@ -249,6 +399,7 @@ function initPwaInstall() {
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredInstallPrompt = event;
+    if (installBtn) installBtn.style.display = "block";
     updateInstallButtonVisibility();
   });
   window.addEventListener("appinstalled", () => {
@@ -280,9 +431,11 @@ async function onInstallButtonClick() {
     updateInstallButtonVisibility();
     return;
   }
-  if (canShowIosAddToHomeHints()) {
+  if (isIosSafari()) {
     openInstallIosModal();
+    return;
   }
+  setStatus(tt("installFailed", "Install could not start. Use your browser’s Install option when available."));
 }
 
 function setRecordingUi(recording) {
@@ -290,20 +443,18 @@ function setRecordingUi(recording) {
   startBtn.classList.toggle("recording", recording);
   startBtn.setAttribute("aria-pressed", recording ? "true" : "false");
   startBtn.textContent = recording ? tt("tapToStop", "Stop speaking") : tt("start", "Start speaking");
-  startBtn.setAttribute("aria-label", startBtn.textContent);
-  setFormatButtonsDisabled(recording);
-  updateRedoButtonState();
+  setAriaAndTitle(startBtn, startBtn.textContent);
+  setFormatRadiosDisabled(recording);
 }
 
 function autoSizeTextarea(textarea) {
   if (!textarea) return;
   const isSecondary = textarea.classList.contains("secondary-box");
   const minHeight = isSecondary ? 42 : 64;
-  const maxHeight = isSecondary ? 180 : 260;
   textarea.style.height = "auto";
-  const nextHeight = Math.max(minHeight, Math.min(textarea.scrollHeight, maxHeight));
+  const nextHeight = Math.max(minHeight, textarea.scrollHeight);
   textarea.style.height = `${nextHeight}px`;
-  textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
+  textarea.style.overflowY = "hidden";
 }
 
 function autoSizeAll() {
@@ -352,6 +503,31 @@ function renderInfoBody() {
   }
 }
 
+function applyFormatRadiosLabels() {
+  if (formatLegendEl) {
+    formatLegendEl.textContent = tt("formatLegend", "Output layout");
+  }
+  if (!formatActionsCardEl) return;
+  const specs = [
+    ["direct", "composeDirect", "composeDirectTitle"],
+    ["email", "composeEmail", "composeEmailTitle"],
+    ["whatsapp", "composeWhatsapp", "composeWhatsappTitle"],
+    ["letter", "composeLetter", "composeLetterTitle"],
+  ];
+  for (const [dataFormat, shortKey, titleKey] of specs) {
+    const label = formatActionsCardEl.querySelector(`label[data-format="${dataFormat}"]`);
+    if (!label) continue;
+    const input = label.querySelector("input");
+    if (!(input instanceof HTMLInputElement)) continue;
+    const short = tt(shortKey, dataFormat);
+    const hint = tt(titleKey, "");
+    input.removeAttribute("aria-label");
+    label.title = hint || short;
+    const textSpan = label.querySelector(".format-radio-text");
+    if (textSpan) textSpan.textContent = short;
+  }
+}
+
 function applyUiLanguage() {
   const lang = currentUiLanguage();
   document.documentElement.lang = lang;
@@ -361,20 +537,30 @@ function applyUiLanguage() {
   outputLegendEl.textContent = tt("outputLegend", "Result in this language");
 
   startBtn.textContent = isRecording ? tt("tapToStop", "Stop speaking") : tt("start", "Start speaking");
-  startBtn.setAttribute("aria-label", startBtn.textContent);
-  composeEmailBtn.textContent = tt("composeEmail", "Email");
-  composeWhatsappBtn.textContent = tt("composeWhatsapp", "WhatsApp");
-  composeLetterBtn.textContent = tt("composeLetter", "Letter");
-  composeEmailBtn.setAttribute("aria-label", tt("composeEmail", "Email"));
-  composeWhatsappBtn.setAttribute("aria-label", tt("composeWhatsapp", "WhatsApp"));
-  composeLetterBtn.setAttribute("aria-label", tt("composeLetter", "Letter"));
-  infoBtn.setAttribute("aria-label", tt("infoButton", "Info"));
-  emailBtn.setAttribute("aria-label", tt("emailButton", "Email"));
-  whatsappBtn.setAttribute("aria-label", tt("whatsappButton", "WhatsApp"));
-  copyBtn.setAttribute("aria-label", tt("copyButton", "Copy text"));
-  pasteBtn.setAttribute("aria-label", tt("pasteButton", "Paste into top box"));
-  clearBtn.setAttribute("aria-label", tt("clearButton", "Clear"));
-  shareBtn.setAttribute("aria-label", tt("shareButton", "Share"));
+  setAriaAndTitle(startBtn, startBtn.textContent);
+  applyFormatRadiosLabels();
+  if (textboxActionsCardEl) {
+    textboxActionsCardEl.setAttribute(
+      "aria-label",
+      tt("textActionsGroup", "Actions for your text and for sharing Leo.")
+    );
+  }
+  if (sendSelectedBtn) {
+    const short = uiButtonLabelsByLang(lang).send;
+    sendSelectedBtn.textContent = short;
+    setAriaAndTitle(sendSelectedBtn, tt("sendButton", "Send"));
+  }
+  if (infoBtn) setAriaAndTitle(infoBtn, tt("infoButton", "Info"));
+  setAriaAndTitle(copyBtn, tt("copyButton", "Copy text"));
+  setAriaAndTitle(pasteBtn, tt("pasteButton", "Paste into top box"));
+  setAriaAndTitle(clearBtn, tt("clearButton", "Clear"));
+  setAriaAndTitle(shareBtn, tt("shareButton", "Share"));
+  const actionLabels = uiButtonLabelsByLang(lang);
+  setButtonVisibleLabel(copyBtn, actionLabels.copy);
+  setButtonVisibleLabel(pasteBtn, actionLabels.paste);
+  setButtonVisibleLabel(clearBtn, actionLabels.clear);
+  setButtonVisibleLabel(shareBtn, actionLabels.share);
+  setButtonVisibleLabel(installBtn, actionLabels.install);
   if (shareModalTitleEl) {
     shareModalTitleEl.textContent = tt("shareModalTitle", "Share");
   }
@@ -386,28 +572,37 @@ function applyUiLanguage() {
   }
   if (shareAppWhatsappBtn) {
     shareAppWhatsappBtn.textContent = tt("shareAppWhatsapp", "Invite on WhatsApp");
+    syncTitleWithVisibleLabel(shareAppWhatsappBtn);
   }
   if (shareAppNativeBtn) {
     shareAppNativeBtn.textContent = tt("shareAppNative", "Share app (system menu)");
+    syncTitleWithVisibleLabel(shareAppNativeBtn);
   }
   if (shareWorkNativeBtn) {
     shareWorkNativeBtn.textContent = tt("shareWorkNative", "Share my text");
+    syncTitleWithVisibleLabel(shareWorkNativeBtn);
   }
   if (shareWorkCopyBtn) {
     shareWorkCopyBtn.textContent = tt("shareWorkCopy", "Copy my text");
+    syncTitleWithVisibleLabel(shareWorkCopyBtn);
   }
   if (shareAppCopyLinkBtn) {
     shareAppCopyLinkBtn.textContent = tt("shareAppCopyLink", "Copy app link");
+    syncTitleWithVisibleLabel(shareAppCopyLinkBtn);
   }
   if (shareCloseBtnEl) {
     shareCloseBtnEl.textContent = tt("shareModalClose", "Close");
+    syncTitleWithVisibleLabel(shareCloseBtnEl);
   }
   if (shareCloseXBtn) {
-    shareCloseXBtn.setAttribute("aria-label", tt("infoCloseXAria", "Close and return"));
+    const shareCloseHint = tt("infoCloseXAria", "Close and return");
+    shareCloseXBtn.setAttribute("aria-label", shareCloseHint);
+    setTitleOnly(shareCloseXBtn, shareCloseHint);
   }
   if (installBtn) {
-    installBtn.setAttribute("aria-label", tt("installAria", "Install Leo on this device"));
+    setAriaAndTitle(installBtn, tt("installAria", "Install Leo on this device"));
   }
+  syncSpeakOutputButtonLabels();
   if (installIosTitleEl) {
     installIosTitleEl.textContent = tt("installIosTitle", "Add Leo to your home screen");
   }
@@ -419,9 +614,12 @@ function applyUiLanguage() {
   }
   if (installCloseBtnEl) {
     installCloseBtnEl.textContent = tt("closeButton", "BACK");
+    syncTitleWithVisibleLabel(installCloseBtnEl);
   }
   if (installCloseXBtn) {
-    installCloseXBtn.setAttribute("aria-label", tt("infoCloseXAria", "Close and return"));
+    const installCloseHint = tt("infoCloseXAria", "Close and return");
+    installCloseXBtn.setAttribute("aria-label", installCloseHint);
+    setTitleOnly(installCloseXBtn, installCloseHint);
   }
   renderInstallIosBody();
 
@@ -436,20 +634,11 @@ function applyUiLanguage() {
   infoTitleEl.textContent = tt("infoTitle", "Info");
   renderInfoBody();
   infoCloseBtnEl.textContent = tt("closeButton", "BACK");
-  infoCloseXBtn.setAttribute("aria-label", tt("infoCloseXAria", "Close and return"));
+  syncTitleWithVisibleLabel(infoCloseBtnEl);
+  const infoCloseHint = tt("infoCloseXAria", "Close and return");
+  infoCloseXBtn.setAttribute("aria-label", infoCloseHint);
+  setTitleOnly(infoCloseXBtn, infoCloseHint);
 
-  redoBtn.textContent = tt("redoButton", "Adjust with instructions");
-  redoBtn.setAttribute("aria-label", redoBtn.textContent);
-  redoTitleEl.textContent = tt("redoTitle", "Redo AI result");
-  redoInstructionsLabelEl.textContent = tt("redoInstructionsLabel", "What should change?");
-  redoInstructionsEl.placeholder = tt(
-    "redoInstructionsPlaceholder",
-    "e.g. Shorter, more formal, fix the greeting…"
-  );
-  redoCancelBtn.textContent = tt("redoCancel", "Cancel");
-  redoApplyBtn.textContent = tt("redoApply", "Apply");
-  redoCloseXBtn.setAttribute("aria-label", tt("redoCloseXAria", tt("infoCloseXAria", "Close")));
-  updateRedoButtonState();
   updateInstallButtonVisibility();
   if (shareModalEl && !shareModalEl.classList.contains("hidden")) {
     refreshShareModalWorkState();
@@ -458,7 +647,7 @@ function applyUiLanguage() {
 
 function renderRadioGroup(containerEl, groupName, selectedCode, onChange) {
   containerEl.innerHTML = "";
-  const supported = LOCALES?.meta?.supportedLanguages || [];
+  const supported = getSupportedLanguages();
   for (const code of supported) {
     const endonym = LOCALES?.languageEndonyms?.[code] || code;
     const label = document.createElement("label");
@@ -468,6 +657,18 @@ function renderRadioGroup(containerEl, groupName, selectedCode, onChange) {
     input.addEventListener("change", onChange);
     containerEl.appendChild(label);
   }
+}
+
+function getSupportedLanguages() {
+  const localeSupported = Array.isArray(LOCALES?.meta?.supportedLanguages)
+    ? LOCALES.meta.supportedLanguages
+    : [];
+  const merged = [...localeSupported, ...DEFAULT_SUPPORTED_LANGUAGES]
+    .map((code) => String(code || "").trim().toLowerCase())
+    .filter((code) => DEFAULT_SUPPORTED_LANGUAGES.includes(code));
+  const unique = [...new Set(merged)];
+  // Keep base language order stable and predictable for users.
+  return DEFAULT_SUPPORTED_LANGUAGES.filter((code) => unique.includes(code));
 }
 
 function rerenderLanguageControls() {
@@ -482,7 +683,7 @@ function rerenderLanguageControls() {
   renderRadioGroup(outputOptionsEl, "output-language", outputSelected, () => {
     const existingText = rawTextEl?.value?.trim();
     if (existingText) {
-      generateOutputs();
+      void generateFormattedOutput(selectedOutputFormat());
     }
   });
 }
@@ -518,18 +719,20 @@ function setupRecognition() {
   };
 
   recognition.onend = () => {
+    void releaseWakeLock();
     if (isRecording) {
       setRecordingUi(false);
       setStatus(t().recordingStopped);
       autoSizeTextarea(rawTextEl);
       if (shouldGenerateAfterStop) {
         shouldGenerateAfterStop = false;
-        generateOutputs();
+        void generateFormattedOutput(selectedOutputFormat());
       }
     }
   };
 
   recognition.onerror = (event) => {
+    void releaseWakeLock();
     setRecordingUi(false);
     shouldGenerateAfterStop = false;
     setStatus(`${t().dictationError}: ${event.error}`);
@@ -542,6 +745,7 @@ function startRecording() {
   recognition.lang = recognitionLocaleFor(dictationLanguage);
   rawTextEl.dataset.finalText = rawTextEl.value ? `${rawTextEl.value} ` : "";
   recognition.start();
+  void requestWakeLock();
   setRecordingUi(true);
   setStatus(t().listening);
 }
@@ -559,74 +763,7 @@ function stopRecording() {
   if (!recognition || !isRecording) return;
   shouldGenerateAfterStop = true;
   recognition.stop();
-}
-
-async function generateOutputs() {
-  const now = Date.now();
-  if (now - lastGenerateAt < 1200) {
-    return;
-  }
-  if (requestInFlight) {
-    return;
-  }
-  if (Date.now() < rateLimitedUntil) {
-    return;
-  }
-
-  const raw = rawTextEl.value.trim();
-  if (!raw) {
-    setStatus(t().promptInput);
-    return;
-  }
-
-  const requestId = ++latestRequestId;
-  const dictatedLang = selectedValue(getRadios("dictation-language"), "af");
-  const outputLang = selectedValue(getRadios("output-language"), defaultOutputLanguage());
-
-  requestInFlight = true;
-  lastGenerateAt = now;
-  startBtn.disabled = true;
-  setFormatButtonsDisabled(true);
-  setStatus(t().generating);
-
-  try {
-    const dictatedVersion = await rewriteMyWordsText(raw, dictatedLang);
-    if (requestId !== latestRequestId) return;
-    dictatedTextEl.value = dictatedVersion || "";
-    autoSizeTextarea(dictatedTextEl);
-
-    // Third box: interpret + translate from dictated-language text (box 2), not raw (box 1),
-    // so INPUT LANGUAGE matches the actual text sent to the model.
-    const sourceForOutput = String(dictatedVersion || "").trim() || raw;
-
-    const spokenFormat = detectRequestedFormatFromTranscript(raw);
-    const outputVersion = spokenFormat
-      ? await writeEmailFromText(sourceForOutput, outputLang, spokenFormat)
-      : await rewriteBestChoiceText(sourceForOutput, {
-          inputLanguage: dictatedLang,
-          outputLanguage: outputLang,
-        });
-    if (requestId !== latestRequestId) return;
-    outputTextEl.value = outputVersion || "";
-    autoSizeTextarea(outputTextEl);
-
-    setStatus(tt("done", "Done."));
-  } catch (error) {
-    const message = String(error?.message || error || "");
-    if (message.includes("429")) {
-      rateLimitedUntil = Date.now() + 15000;
-      setStatus(tt("rateLimited", "Rate limit reached. Waiting 15s before retrying."));
-      window.setTimeout(updateRedoButtonState, 15100);
-      return;
-    }
-    setStatus(`${tt("failed", "Generation failed")}: ${error.message || String(error)}`);
-  } finally {
-    requestInFlight = false;
-    startBtn.disabled = false;
-    setFormatButtonsDisabled(isRecording);
-    updateRedoButtonState();
-    window.setTimeout(updateRedoButtonState, 1210);
-  }
+  void releaseWakeLock();
 }
 
 async function generateFormattedOutput(formatType) {
@@ -650,145 +787,99 @@ async function generateFormattedOutput(formatType) {
   const requestId = ++latestRequestId;
   const dictatedLang = selectedValue(getRadios("dictation-language"), "af");
   const outputLang = selectedValue(getRadios("output-language"), defaultOutputLanguage());
+  let step = 1;
+  uiTrace(requestId, step++, "start", {
+    formatType,
+    dictatedLang,
+    outputLang,
+    rawLength: raw.length,
+    rawPreview: raw.slice(0, 120),
+  });
 
   requestInFlight = true;
   lastGenerateAt = now;
   startBtn.disabled = true;
-  setFormatButtonsDisabled(true);
+  setFormatRadiosDisabled(true);
   setStatus(t().generating);
 
   try {
-    const dictatedVersion = await rewriteMyWordsText(raw, dictatedLang);
+    uiTrace(requestId, step++, "dictated_format_call_start", { formatType });
+    const dictatedVersion = await writeEmailFromText(
+      raw,
+      dictatedLang,
+      formatType,
+      dictatedLang,
+    );
     if (requestId !== latestRequestId) return;
+    uiTrace(requestId, step++, "dictated_format_call_done", {
+      dictatedLength: String(dictatedVersion || "").length,
+      dictatedPreview: String(dictatedVersion || "").slice(0, 120),
+    });
     dictatedTextEl.value = dictatedVersion || "";
     autoSizeTextarea(dictatedTextEl);
 
-    const sourceForOutput = String(dictatedVersion || "").trim() || raw;
-    const formatted = await writeEmailFromText(sourceForOutput, outputLang, formatType);
-    if (requestId !== latestRequestId) return;
-    outputTextEl.value = formatted || "";
+    let finalOutput = String(dictatedVersion || "").trim() || raw;
+    if (dictatedLang !== outputLang && finalOutput.trim()) {
+      uiTrace(requestId, step++, "final_translation_call_start", {
+        from: dictatedLang,
+        to: outputLang,
+        sourcePreview: finalOutput.slice(0, 120),
+      });
+      finalOutput = await rewriteMyWordsText(finalOutput, {
+        inputLanguage: dictatedLang,
+        language: dictatedLang,
+        outputLanguage: outputLang,
+        format: "direct",
+      });
+      if (requestId !== latestRequestId) return;
+      uiTrace(requestId, step++, "final_translation_call_done", {
+        outputLength: String(finalOutput || "").length,
+        outputPreview: String(finalOutput || "").slice(0, 120),
+      });
+    }
+    outputTextEl.value = finalOutput || "";
     autoSizeTextarea(outputTextEl);
+    updateSpeakOutputButtonState();
 
     setStatus(tt("done", "Done."));
+    uiTrace(requestId, step++, "done");
   } catch (error) {
     const message = String(error?.message || error || "");
+    uiTrace(requestId, step++, "failed", { message });
     if (message.includes("429")) {
       rateLimitedUntil = Date.now() + 15000;
       setStatus(tt("rateLimited", "Rate limit reached. Waiting 15s before retrying."));
-      window.setTimeout(updateRedoButtonState, 15100);
       return;
     }
     setStatus(`${tt("failed", "Generation failed")}: ${error.message || String(error)}`);
   } finally {
     requestInFlight = false;
     startBtn.disabled = false;
-    setFormatButtonsDisabled(isRecording);
-    updateRedoButtonState();
-    window.setTimeout(updateRedoButtonState, 1210);
-  }
-}
-
-function openRedoModal() {
-  redoInstructionsEl.value = "";
-  redoModalEl.classList.remove("hidden");
-  redoInstructionsEl.focus();
-}
-
-function closeRedoModal() {
-  redoModalEl.classList.add("hidden");
-}
-
-async function applyRedoFromModal() {
-  const instructions = redoInstructionsEl.value.trim();
-  if (!instructions) {
-    setStatus(tt("redoPromptEmpty", "Please describe what to change."));
-    return;
-  }
-  const now = Date.now();
-  if (now - lastGenerateAt < 1200) {
-    return;
-  }
-  if (requestInFlight) {
-    return;
-  }
-  if (Date.now() < rateLimitedUntil) {
-    return;
-  }
-
-  let current = String(outputTextEl.value || "").trim();
-  if (!current) {
-    current = String(dictatedTextEl.value || "").trim();
-  }
-  if (!current) {
-    setStatus(tt("promptInput", "Say or type something first."));
-    return;
-  }
-
-  const requestId = ++latestRequestId;
-  const outputLang = selectedValue(getRadios("output-language"), defaultOutputLanguage());
-  const format = inferOutputFormatHint(current);
-
-  requestInFlight = true;
-  lastGenerateAt = now;
-  updateRedoButtonState();
-  startBtn.disabled = true;
-  setFormatButtonsDisabled(true);
-  redoApplyBtn.disabled = true;
-  redoCancelBtn.disabled = true;
-  setStatus(t().generating);
-
-  try {
-    const refined = await refineWithInstructions(current, instructions, outputLang, format);
-    if (requestId !== latestRequestId) return;
-    outputTextEl.value = refined || "";
-    autoSizeTextarea(outputTextEl);
-    closeRedoModal();
-    setStatus(tt("done", "Done."));
-  } catch (error) {
-    const message = String(error?.message || error || "");
-    if (message.includes("429")) {
-      rateLimitedUntil = Date.now() + 15000;
-      setStatus(tt("rateLimited", "Rate limit reached. Wait a moment before trying again."));
-      window.setTimeout(updateRedoButtonState, 15100);
-      return;
-    }
-    setStatus(`${tt("failed", "Generation failed")}: ${error.message || String(error)}`);
-  } finally {
-    requestInFlight = false;
-    startBtn.disabled = false;
-    setFormatButtonsDisabled(isRecording);
-    redoApplyBtn.disabled = false;
-    redoCancelBtn.disabled = false;
-    updateRedoButtonState();
-    window.setTimeout(updateRedoButtonState, 1210);
+    setFormatRadiosDisabled(isRecording);
   }
 }
 
 startBtn.addEventListener("click", onRecordToggleClick);
-composeEmailBtn.addEventListener("click", () => generateFormattedOutput("email"));
-composeWhatsappBtn.addEventListener("click", () => generateFormattedOutput("whatsapp"));
-composeLetterBtn.addEventListener("click", () => generateFormattedOutput("letter"));
+if (formatActionsCardEl) {
+  formatActionsCardEl.addEventListener("change", (event) => {
+    const t = event.target;
+    if (!(t instanceof HTMLInputElement) || t.name !== "output-format") return;
+    void generateFormattedOutput(t.value);
+  });
+}
+
 function closeInfoModal() {
   infoModalEl.classList.add("hidden");
 }
 
-infoBtn.addEventListener("click", () => {
-  infoModalEl.classList.remove("hidden");
-});
+if (infoBtn) {
+  infoBtn.addEventListener("click", () => {
+    infoModalEl.classList.remove("hidden");
+  });
+}
 infoCloseBackdropEl.addEventListener("click", closeInfoModal);
 infoCloseXBtn.addEventListener("click", closeInfoModal);
 infoCloseBtnEl.addEventListener("click", closeInfoModal);
-
-redoBtn.addEventListener("click", () => {
-  if (redoBtn.disabled) return;
-  openRedoModal();
-});
-redoCloseBackdropEl.addEventListener("click", closeRedoModal);
-redoCloseXBtn.addEventListener("click", closeRedoModal);
-redoCancelBtn.addEventListener("click", closeRedoModal);
-redoApplyBtn.addEventListener("click", () => {
-  applyRedoFromModal();
-});
 
 if (installBtn) {
   installBtn.addEventListener("click", () => {
@@ -842,10 +933,6 @@ if (shareAppCopyLinkBtn) {
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  if (!redoModalEl.classList.contains("hidden")) {
-    closeRedoModal();
-    return;
-  }
   if (shareModalEl && !shareModalEl.classList.contains("hidden")) {
     closeShareModal();
     return;
@@ -1013,18 +1100,81 @@ async function copyWorkTextOnly() {
   }
 }
 
-emailBtn.addEventListener("click", () => {
+const MAILTO_EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
+
+/** First email in the dictated-language box only (middle textarea). */
+function extractToFromDictated() {
+  const s = String(dictatedTextEl.value || "");
+  const m = s.match(MAILTO_EMAIL_RE);
+  return m ? m[0] : "";
+}
+
+/** Parse Subject / Onderwerp / Re / … line (first match in block). */
+function extractSubjectFromText(block) {
+  if (!block) return "";
+  const m = String(block).match(/^\s*(subject|onderwerp|betreff|saak|tema|re)\s*:\s*(.+)$/im);
+  if (!m || !m[2]) return "";
+  const label = String(m[1] || "").toLowerCase();
+  let sub = m[2].trim().replace(/\s+/g, " ");
+  if (label === "re") {
+    sub = `Re: ${sub}`;
+  }
+  return sub.slice(0, 500);
+}
+
+/** Remove To/Recipient/Subject-style lines so they are not duplicated in the body. */
+function stripMailtoHeaderLinesFromBody(body) {
+  const lines = String(body || "").split(/\r?\n/);
+  const kept = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) {
+      kept.push(line);
+      continue;
+    }
+    if (/^(to|aan|na|recipient|ontvanger|from|van)\s*:\s*/i.test(t)) {
+      continue;
+    }
+    if (/^(subject|onderwerp|betreff|saak|tema|re)\s*:\s*/i.test(t)) {
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join("\n").replace(/^\n+/, "").trim();
+}
+
+function sendViaEmail() {
   const text = bestShareText();
   if (!text) {
     setStatus(tt("promptInput", "Please dictate or type something first."));
     return;
   }
-  const subject = encodeURIComponent(tt("emailSubject", "Message"));
-  const body = encodeURIComponent(text);
-  window.location.href = `mailto:?subject=${subject}&body=${body}`;
-});
+  const dictated = String(dictatedTextEl.value || "");
+  const output = String(outputTextEl.value || "");
+  const raw = String(rawTextEl.value || "");
 
-whatsappBtn.addEventListener("click", () => {
+  const to = extractToFromDictated();
+  const subjectRaw =
+    extractSubjectFromText(dictated) ||
+    extractSubjectFromText(output) ||
+    extractSubjectFromText(raw) ||
+    extractSubjectFromText(text);
+
+  const bodyStripped = stripMailtoHeaderLinesFromBody(text);
+  const body = bodyStripped.length ? bodyStripped : text;
+
+  const subjectEnc = encodeURIComponent(subjectRaw);
+  const bodyEnc = encodeURIComponent(body);
+
+  let href = "mailto:";
+  if (to) {
+    href += /[\s?"<>]/.test(to) ? encodeURIComponent(to) : to;
+  }
+  href += `?subject=${subjectEnc}&body=${bodyEnc}`;
+  window.location.href = href;
+}
+
+function sendViaWhatsapp() {
   const text = bestShareText();
   if (!text) {
     setStatus(tt("promptInput", "Please dictate or type something first."));
@@ -1032,7 +1182,62 @@ whatsappBtn.addEventListener("click", () => {
   }
   const msg = encodeURIComponent(text);
   window.open(`https://wa.me/?text=${msg}`, "_blank", "noopener");
-});
+}
+
+function escapeHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function sendViaLetterDoc() {
+  const text = bestShareText();
+  if (!text) {
+    setStatus(tt("promptInput", "Please dictate or type something first."));
+    return;
+  }
+  const body = escapeHtml(text).replace(/\r?\n/g, "<br>");
+  const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Letter</title></head><body>${body}</body></html>`;
+  const blob = new Blob([doc], { type: "application/msword" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "letter.doc";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setStatus(tt("downloaded", "Downloaded."));
+}
+
+function sendUsingSelectedFormat() {
+  const format = selectedOutputFormat();
+  if (format === "whatsapp") {
+    sendViaWhatsapp();
+    return;
+  }
+  if (format === "letter") {
+    sendViaLetterDoc();
+    return;
+  }
+  if (format === "direct") {
+    const text = bestShareText();
+    if (!text) {
+      setStatus(tt("promptInput", "Please dictate or type something first."));
+      return;
+    }
+    navigator.clipboard.writeText(text)
+      .then(() => setStatus(tt("copied", "Copied.")))
+      .catch(() => setStatus(tt("failed", "Generation failed")));
+    return;
+  }
+  sendViaEmail();
+}
+
+if (sendSelectedBtn) {
+  sendSelectedBtn.addEventListener("click", sendUsingSelectedFormat);
+}
 
 copyBtn.addEventListener("click", async () => {
   const text = bestShareText();
@@ -1072,14 +1277,31 @@ pasteBtn.addEventListener("click", async () => {
 });
 
 clearBtn.addEventListener("click", () => {
+  stopSpeakOutput();
   rawTextEl.value = "";
   dictatedTextEl.value = "";
   outputTextEl.value = "";
   rawTextEl.dataset.finalText = "";
   autoSizeAll();
-  updateRedoButtonState();
+  updateSpeakOutputButtonState();
   setStatus(tt("cleared", "Cleared."));
 });
+
+if (speakOutputBtn) {
+  speakOutputBtn.addEventListener("click", async () => {
+    if (speakAudio && !speakAudio.paused) {
+      stopSpeakOutput();
+      syncSpeakOutputButtonLabels();
+      return;
+    }
+    const text = outputTextEl.value.trim();
+    if (!text) {
+      setStatus(tt("ttsNoText", "There is nothing to read in the result box yet."));
+      return;
+    }
+    await triggerTTS(text);
+  });
+}
 
 shareBtn.addEventListener("click", () => {
   openShareModal();
@@ -1095,8 +1317,15 @@ bootstrap();
 
 async function bootstrap() {
   const fallback = {
-    meta: { defaultUiLanguage: "en", defaultOutputLanguage: "en", supportedLanguages: ["en"] },
-    languageEndonyms: { en: "English" },
+    meta: { defaultUiLanguage: "en", defaultOutputLanguage: "en", supportedLanguages: DEFAULT_SUPPORTED_LANGUAGES },
+    languageEndonyms: {
+      af: "Afrikaans",
+      en: "English",
+      xh: "isiXhosa",
+      zu: "isiZulu",
+      nso: "Sepedi",
+      st: "Southern Sotho",
+    },
     ui: {
       en: {
         appTitle: "Leo",
@@ -1106,8 +1335,15 @@ async function bootstrap() {
         start: "",
         tapToStop: "",
         composeEmail: "",
+        composeDirect: "Direct words",
         composeWhatsapp: "",
         composeLetter: "",
+        composeDirectTitle: "Use your words exactly as dictated.",
+        composeEmailTitle: "Create an email layout with subject and paragraphs from your text.",
+        composeWhatsappTitle: "Create a short WhatsApp-style message from your text.",
+        composeLetterTitle: "Create a formal letter layout from your text.",
+        textActionsGroup: "Actions for your text and for sharing Leo.",
+        formatLegend: "Output layout — pick one",
         stop: "",
         refresh: "",
         rawLabel: "",
@@ -1131,14 +1367,6 @@ async function bootstrap() {
         infoCloseXAria: "Close and return",
         infoBodyFallback: "",
         infoContent: [],
-        redoButton: "Adjust with instructions",
-        redoTitle: "Redo AI result",
-        redoInstructionsLabel: "What should change?",
-        redoInstructionsPlaceholder: "e.g. Shorter, more formal, fix the greeting…",
-        redoApply: "Apply",
-        redoCancel: "Cancel",
-        redoPromptEmpty: "Please describe what to change.",
-        redoCloseXAria: "Close",
         installAria: "Install Leo on this device",
         installIosTitle: "Add Leo to your home screen",
         installIosSteps: [
@@ -1167,12 +1395,19 @@ async function bootstrap() {
         shareAppWhatsappOpened: "WhatsApp opened with a ready-to-send invite.",
         shareAppLinkCopied: "App link copied.",
         shareNativeUnavailable: "Sharing isn’t available here — use WhatsApp or Copy app link.",
+        sendButton: "Send",
+        speakOutputButton: "Listen to result",
+        speakOutputStop: "Stop playback",
+        ttsNoText: "There is nothing to read in the result box yet.",
+        ttsPlaying: "Generating speech…",
+        ttsFailed: "Could not play audio.",
+        downloaded: "Downloaded.",
       }
     }
   };
 
   try {
-    const response = await fetch("/locales/sa.json?v=20260420b", { cache: "no-store" });
+    const response = await fetch("/locales/sa.json?v=20260421e", { cache: "no-store" });
     LOCALES = await response.json();
   } catch {
     LOCALES = fallback;
@@ -1182,6 +1417,8 @@ async function bootstrap() {
   applyUiLanguage();
   setupRecognition();
   autoSizeAll();
+  updateSpeakOutputButtonState();
   setStatus(t().ready);
+  handleSharedContent();
 }
 
