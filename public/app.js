@@ -58,6 +58,7 @@ let requestInFlight = false;
 let rateLimitedUntil = 0;
 let shouldGenerateAfterStop = false;
 let lastGenerateAt = 0;
+let finalizedRecognitionIndices = new Set();
 /** Set by `beforeinstallprompt` on Chromium; consumed after `prompt()`. */
 let deferredInstallPrompt = null;
 let speakAudio = null;
@@ -695,44 +696,75 @@ function setupRecognition() {
     return;
   }
 
+  // Kill old instance before creating a new one.
+  if (recognition) {
+    recognition.onresult = null;
+    recognition.onend = null;
+    recognition.onerror = null;
+    try {
+      recognition.abort();
+    } catch {
+      /* ignore */
+    }
+  }
+
   recognition = new SpeechRecognitionCtor();
   recognition.continuous = true;
   recognition.interimResults = true;
 
   recognition.onresult = (event) => {
     let interim = "";
-    let finalText = "";
+    let appendedFinal = "";
 
     for (let i = event.resultIndex; i < event.results.length; i += 1) {
       const segment = event.results[i][0].transcript || "";
       if (event.results[i].isFinal) {
-        finalText += `${segment} `;
+        if (!finalizedRecognitionIndices.has(i)) {
+          appendedFinal += `${segment} `;
+          finalizedRecognitionIndices.add(i);
+        }
       } else {
         interim += segment;
       }
     }
 
     const base = rawTextEl.dataset.finalText || "";
-    const combined = `${base}${finalText}${interim}`.trim();
+    const combined = `${base}${appendedFinal}${interim}`.trim();
     rawTextEl.value = combined;
-    rawTextEl.dataset.finalText = `${base}${finalText}`;
+    rawTextEl.dataset.finalText = `${base}${appendedFinal}`;
   };
 
   recognition.onend = () => {
     void releaseWakeLock();
-    if (isRecording) {
+    if (!isRecording) return;
+
+    if (shouldGenerateAfterStop) {
       setRecordingUi(false);
       setStatus(t().recordingStopped);
       autoSizeTextarea(rawTextEl);
-      if (shouldGenerateAfterStop) {
-        shouldGenerateAfterStop = false;
-        void generateFormattedOutput(selectedOutputFormat());
-      }
+      shouldGenerateAfterStop = false;
+      void generateFormattedOutput(selectedOutputFormat());
+      return;
+    }
+
+    // Browser speech engines may end recognition unexpectedly; keep listening
+    // until the user explicitly taps stop.
+    finalizedRecognitionIndices = new Set();
+    try {
+      recognition.start();
+      void requestWakeLock();
+      setStatus(t().listening);
+    } catch {
+      setRecordingUi(false);
+      setStatus(t().recordingStopped);
     }
   };
 
   recognition.onerror = (event) => {
     void releaseWakeLock();
+    if (event.error === "no-speech" || event.error === "audio-capture") {
+      return;
+    }
     setRecordingUi(false);
     shouldGenerateAfterStop = false;
     setStatus(`${t().dictationError}: ${event.error}`);
@@ -743,6 +775,7 @@ function startRecording() {
   if (!recognition || isRecording) return;
   const dictationLanguage = selectedValue(getRadios("dictation-language"), "af");
   recognition.lang = recognitionLocaleFor(dictationLanguage);
+  finalizedRecognitionIndices = new Set();
   rawTextEl.dataset.finalText = rawTextEl.value ? `${rawTextEl.value} ` : "";
   recognition.start();
   void requestWakeLock();

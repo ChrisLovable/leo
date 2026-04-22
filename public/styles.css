@@ -246,34 +246,6 @@ textarea {
   min-height: 42px;
 }
 
-.output-tts-row {
-  margin-top: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-}
-
-.btn-speak-output {
-  min-height: 44px;
-  min-width: 48px;
-  padding: 8px 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.btn-speak-output[aria-pressed="true"] {
-  border-color: rgba(255, 182, 18, 0.85);
-  box-shadow: 0 0 0 2px rgba(255, 182, 18, 0.45);
-}
-
-.speak-output-svg {
-  width: 22px;
-  height: 22px;
-  display: block;
-}
-
 .button-row {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
