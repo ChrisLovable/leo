@@ -1551,16 +1551,17 @@ app.post("/api/ai/rewrite-my-words", async (req, res) => {
       logStep("direct_strict_translation_done", {
         outPreview: debugSnippet(finalDirect),
       });
-      if (
-        !finalDirect
-        || finalDirect.toLowerCase() === sourceText.toLowerCase()
-        || !likelyMatchesTargetLanguage(finalDirect, normalizedOutputLanguage)
-      ) {
-        logStep("direct_hard_fail_invalid_target_output", {
+      if (!finalDirect) {
+        logStep("direct_hard_fail_empty", {
+          target: normalizedOutputLanguage,
+        });
+        return res.status(502).json({ error: "Direct translation failed." });
+      }
+      if (finalDirect.toLowerCase() === sourceText.toLowerCase()) {
+        logStep("direct_warn_identical_output", {
           target: normalizedOutputLanguage,
           outPreview: debugSnippet(finalDirect),
         });
-        return res.status(502).json({ error: "Direct translation failed." });
       }
       logStep("direct_success", {
         chosenPreview: debugSnippet(finalDirect),
@@ -2008,8 +2009,16 @@ function looksMostlyAfrikaans(text) {
 
 function likelyMatchesTargetLanguage(text, language) {
   const lang = normalizeAppLanguage(language);
-  if (lang === "en") return looksMostlyEnglish(text);
-  if (lang === "af") return looksMostlyAfrikaans(text);
+  const s = String(text || "").trim();
+  if (!s) return false;
+  if (lang === "en") {
+    // Accept English when it is not clearly Afrikaans. This avoids false
+    // negatives on short but valid English outputs (e.g. concise emails).
+    return !looksMostlyAfrikaans(s);
+  }
+  if (lang === "af") {
+    return !looksMostlyEnglish(s);
+  }
   return true;
 }
 

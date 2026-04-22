@@ -59,6 +59,7 @@ let rateLimitedUntil = 0;
 let shouldGenerateAfterStop = false;
 let lastGenerateAt = 0;
 let finalizedRecognitionIndices = new Set();
+let lastFinalChunk = "";
 /** Set by `beforeinstallprompt` on Chromium; consumed after `prompt()`. */
 let deferredInstallPrompt = null;
 let speakAudio = null;
@@ -720,7 +721,15 @@ function setupRecognition() {
       const segment = event.results[i][0].transcript || "";
       if (event.results[i].isFinal) {
         if (!finalizedRecognitionIndices.has(i)) {
+          const cleanSeg = String(segment || "").trim();
+          // Guard against duplicated final chunks replayed by some engines
+          // across quick restarts.
+          if (cleanSeg && cleanSeg.toLowerCase() === lastFinalChunk.toLowerCase()) {
+            finalizedRecognitionIndices.add(i);
+            continue;
+          }
           appendedFinal += `${segment} `;
+          lastFinalChunk = cleanSeg;
           finalizedRecognitionIndices.add(i);
         }
       } else {
@@ -776,6 +785,7 @@ function startRecording() {
   const dictationLanguage = selectedValue(getRadios("dictation-language"), "af");
   recognition.lang = recognitionLocaleFor(dictationLanguage);
   finalizedRecognitionIndices = new Set();
+  lastFinalChunk = "";
   rawTextEl.dataset.finalText = rawTextEl.value ? `${rawTextEl.value} ` : "";
   recognition.start();
   void requestWakeLock();
