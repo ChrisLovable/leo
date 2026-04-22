@@ -58,8 +58,6 @@ let requestInFlight = false;
 let rateLimitedUntil = 0;
 let shouldGenerateAfterStop = false;
 let lastGenerateAt = 0;
-let finalizedRecognitionIndices = new Set();
-let lastFinalChunk = "";
 /** Set by `beforeinstallprompt` on Chromium; consumed after `prompt()`. */
 let deferredInstallPrompt = null;
 let speakAudio = null;
@@ -714,33 +712,24 @@ function setupRecognition() {
   recognition.interimResults = true;
 
   recognition.onresult = (event) => {
-    let interim = "";
-    let appendedFinal = "";
-
-    for (let i = event.resultIndex; i < event.results.length; i += 1) {
-      const segment = event.results[i][0].transcript || "";
+    const finalParts = [];
+    const interimParts = [];
+    for (let i = 0; i < event.results.length; i += 1) {
+      const segment = String(event.results[i]?.[0]?.transcript || "").trim();
+      if (!segment) continue;
       if (event.results[i].isFinal) {
-        if (!finalizedRecognitionIndices.has(i)) {
-          const cleanSeg = String(segment || "").trim();
-          // Guard against duplicated final chunks replayed by some engines
-          // across quick restarts.
-          if (cleanSeg && cleanSeg.toLowerCase() === lastFinalChunk.toLowerCase()) {
-            finalizedRecognitionIndices.add(i);
-            continue;
-          }
-          appendedFinal += `${segment} `;
-          lastFinalChunk = cleanSeg;
-          finalizedRecognitionIndices.add(i);
-        }
+        finalParts.push(segment);
       } else {
-        interim += segment;
+        interimParts.push(segment);
       }
     }
 
-    const base = rawTextEl.dataset.finalText || "";
-    const combined = `${base}${appendedFinal}${interim}`.trim();
-    rawTextEl.value = combined;
-    rawTextEl.dataset.finalText = `${base}${appendedFinal}`;
+    const base = rawTextEl.dataset.sessionBase || "";
+    const finalText = finalParts.join(" ").trim();
+    const interimText = interimParts.join(" ").trim();
+    const stable = finalText ? `${base}${finalText} ` : base;
+    rawTextEl.dataset.finalText = stable;
+    rawTextEl.value = `${stable}${interimText}`.trim();
   };
 
   recognition.onend = () => {
@@ -758,15 +747,17 @@ function setupRecognition() {
 
     // Browser speech engines may end recognition unexpectedly; keep listening
     // until the user explicitly taps stop.
-    finalizedRecognitionIndices = new Set();
-    try {
-      recognition.start();
-      void requestWakeLock();
-      setStatus(t().listening);
-    } catch {
-      setRecordingUi(false);
-      setStatus(t().recordingStopped);
-    }
+    setTimeout(() => {
+      if (!isRecording) return;
+      try {
+        recognition.start();
+        void requestWakeLock();
+        setStatus(t().listening);
+      } catch {
+        setRecordingUi(false);
+        setStatus(t().recordingStopped);
+      }
+    }, 350);
   };
 
   recognition.onerror = (event) => {
@@ -784,9 +775,8 @@ function startRecording() {
   if (!recognition || isRecording) return;
   const dictationLanguage = selectedValue(getRadios("dictation-language"), "af");
   recognition.lang = recognitionLocaleFor(dictationLanguage);
-  finalizedRecognitionIndices = new Set();
-  lastFinalChunk = "";
-  rawTextEl.dataset.finalText = rawTextEl.value ? `${rawTextEl.value} ` : "";
+  rawTextEl.dataset.sessionBase = rawTextEl.value ? `${rawTextEl.value.trim()} ` : "";
+  rawTextEl.dataset.finalText = rawTextEl.dataset.sessionBase;
   recognition.start();
   void requestWakeLock();
   setRecordingUi(true);
